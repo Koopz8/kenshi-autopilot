@@ -1,0 +1,233 @@
+// Autopilot.cpp — plugin entry, tactical clock, and the doctrine panel.
+//
+// This is v2a from the design doc's build order: doctrine's posture half only.
+// No planner, no campaigns, no interrupts yet. The gate it has to pass is
+// simple and behavioural — move the Caution slider, and the next fight looks
+// different. If that doesn't feel real, nothing built on top of it will.
+
+#include "Doctrine.h"
+
+#include <Debug.h>
+
+#include <kenshi/gui/TitleScreen.h>
+#include <kenshi/Globals.h>
+#include <kenshi/GameWorld.h>
+#include <kenshi/PlayerInterface.h>
+#include <kenshi/Character.h>
+#include <kenshi/Platoon.h>
+
+#include <mygui/MyGUI_Gui.h>
+#include <mygui/MyGUI_Window.h>
+#include <mygui/MyGUI_Button.h>
+#include <mygui/MyGUI_TextBox.h>
+#include <mygui/MyGUI_ScrollBar.h>
+#include <mygui/MyGUI_Delegate.h>
+
+#include <core/Functions.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+
+namespace
+{
+    // Kenshi skin names. KillButton confirms Kenshi_WindowCX and Kenshi_Button1;
+    // the others are inferred and should be checked against the game's skin XML.
+    // MyGUI falls back loudly (a missing skin throws) rather than silently, so a
+    // wrong name here shows up immediately at startup rather than as a blank panel.
+    const char* SKIN_WINDOW = "Kenshi_WindowCX";
+    const char* SKIN_BUTTON = "Kenshi_Button1";
+    const char* SKIN_SCROLL = "Kenshi_ScrollBarH";
+    const char* SKIN_TEXT   = "Kenshi_TextBox";
+
+    // NOTE: Kenshi's own MyGUI::Slider wrapper (kenshi/gui/MyGUI_Slider.h) is
+    // reconstructed for LAYOUT ONLY — every one of its methods is no_addr, so a
+    // plugin cannot call setScrollRange / getScrollValue on it. Build sliders
+    // from plain MyGUI::ScrollBar, which is fully available in the bundled
+    // MyGUI headers.
+
+    bool  g_enabled   = false;
+    float g_accum     = 0.0f;
+    const float TICK_INTERVAL = 0.5f;      // 2 Hz
+    DWORD g_lastTickMs = 0;
+
+    MyGUI::TextBox* g_postureLabel = NULL;
+    MyGUI::Button*  g_enableButton = NULL;
+
+    struct SliderBinding
+    {
+        MyGUI::ScrollBar* bar;
+        float Doctrine::Traits::* field;
+        const char* label;
+        MyGUI::TextBox* value;
+    };
+    SliderBinding g_sliders[6];
+    int g_sliderCount = 0;
+
+    void RefreshReadout()
+    {
+        if (g_postureLabel)
+            g_postureLabel->setCaption(Doctrine::CurrentPosture().describe());
+
+        for (int i = 0; i < g_sliderCount; ++i)
+        {
+            if (!g_sliders[i].value) continue;
+            const float v = Doctrine::Current().*(g_sliders[i].field);
+            char buf[32];
+            sprintf_s(buf, sizeof(buf), "%d%%", (int)(v * 100.0f + 0.5f));
+            g_sliders[i].value->setCaption(buf);
+        }
+        if (g_enableButton)
+            g_enableButton->setCaption(g_enabled ? "Autopilot: ON" : "Autopilot: OFF");
+    }
+
+    void OnSliderMoved(MyGUI::ScrollBar* sender, size_t pos)
+    {
+        Doctrine::Traits t = Doctrine::Current();
+        for (int i = 0; i < g_sliderCount; ++i)
+        {
+            if (g_sliders[i].bar == sender)
+            {
+                t.*(g_sliders[i].field) = (float)pos / 100.0f;
+                break;
+            }
+        }
+        Doctrine::SetTraits(t);          // recomputes posture, clears the apply cache
+        RefreshReadout();
+    }
+
+    void ApplyPresetToUI(const Doctrine::Traits& t)
+    {
+        Doctrine::SetTraits(t);
+        for (int i = 0; i < g_sliderCount; ++i)
+            if (g_sliders[i].bar)
+                g_sliders[i].bar->setScrollPosition(
+                    (size_t)(t.*(g_sliders[i].field) * 100.0f + 0.5f));
+        RefreshReadout();
+    }
+
+    void OnPreset(MyGUI::WidgetPtr sender)
+    {
+        // Preset index rides in the widget's user string, set at creation.
+        const std::string& s = sender->getUserString("preset");
+        if (s.empty()) return;
+        ApplyPresetToUI(Doctrine::GetPreset((Doctrine::Preset)atoi(s.c_str())));
+    }
+
+    void OnToggleEnabled(MyGUI::WidgetPtr)
+    {
+        g_enabled = !g_enabled;
+        DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
+        RefreshReadout();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tactical clock — ActivePlatoon::periodicUpdate, filtered to player squads.
+// Design doc §4: this fires once per SQUAD, not once per character per frame.
+// ---------------------------------------------------------------------------
+
+bool (*periodicUpdate_orig)(ActivePlatoon*) = NULL;
+bool periodicUpdate_hook(ActivePlatoon* thisptr)
+{
+    if (g_enabled && thisptr && thisptr->isPlayer)
+    {
+        // periodicUpdate's own cadence is not contractually 2 Hz, so gate on
+        // wall time rather than trusting the call rate. The probe will tell us
+        // the real rate; until then this is the safe assumption.
+        const DWORD now = GetTickCount();
+        if (now - g_lastTickMs >= (DWORD)(TICK_INTERVAL * 1000.0f))
+        {
+            g_lastTickMs = now;
+            Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
+        }
+    }
+    return periodicUpdate_orig(thisptr);
+}
+
+// ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
+
+static MyGUI::ScrollBar* MakeSlider(MyGUI::Widget* parent, const char* label,
+                                    float Doctrine::Traits::* field, float y)
+{
+    MyGUI::TextBox* name = parent->createWidgetReal<MyGUI::TextBox>(
+        SKIN_TEXT, 0.04f, y, 0.44f, 0.045f, MyGUI::Align::Default);
+    name->setCaption(label);
+
+    MyGUI::TextBox* val = parent->createWidgetReal<MyGUI::TextBox>(
+        SKIN_TEXT, 0.84f, y, 0.14f, 0.045f, MyGUI::Align::Default);
+
+    MyGUI::ScrollBar* bar = parent->createWidgetReal<MyGUI::ScrollBar>(
+        SKIN_SCROLL, 0.48f, y, 0.34f, 0.045f, MyGUI::Align::Default);
+    bar->setScrollRange(101);                       // 0..100 inclusive
+    bar->setScrollPosition((size_t)(Doctrine::Current().*field * 100.0f + 0.5f));
+    bar->eventScrollChangePosition += MyGUI::newDelegate(OnSliderMoved);
+
+    SliderBinding b = { bar, field, label, val };
+    g_sliders[g_sliderCount++] = b;
+    return bar;
+}
+
+TitleScreen* (*TitleScreen_orig)(TitleScreen*) = NULL;
+TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
+{
+    TitleScreen* ts = TitleScreen_orig(thisptr);
+
+    MyGUI::Gui* gui = MyGUI::Gui::getInstancePtr();
+    MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
+        SKIN_WINDOW, 0.02f, 0.18f, 0.26f, 0.52f,
+        MyGUI::Align::Default, "Window", "AutopilotDoctrineWindow");
+    w->setCaption("Autopilot — Doctrine");
+    MyGUI::Widget* client = w->getClientWidget();
+
+    g_sliderCount = 0;
+    MakeSlider(client, "Aggression",    &Doctrine::Traits::aggression,    0.03f);
+    MakeSlider(client, "Caution",       &Doctrine::Traits::caution,       0.10f);
+    MakeSlider(client, "Greed",         &Doctrine::Traits::greed,         0.17f);
+    MakeSlider(client, "Curiosity",     &Doctrine::Traits::curiosity,     0.24f);
+    MakeSlider(client, "Loyalty",       &Doctrine::Traits::loyalty,       0.31f);
+    MakeSlider(client, "Improvisation", &Doctrine::Traits::improvisation, 0.38f);
+
+    // Presets, two rows of three.
+    for (int i = 0; i < Doctrine::PRESET_COUNT; ++i)
+    {
+        const float x = 0.04f + 0.31f * (i % 3);
+        const float y = 0.48f + 0.075f * (i / 3);
+        MyGUI::Button* b = client->createWidgetReal<MyGUI::Button>(
+            SKIN_BUTTON, x, y, 0.29f, 0.065f, MyGUI::Align::Default);
+        b->setCaption(Doctrine::GetPresetName((Doctrine::Preset)i));
+        char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
+        b->setUserString("preset", idx);
+        b->eventMouseButtonClick += MyGUI::newDelegate(OnPreset);
+    }
+
+    // Legibility line — design doc §7.5. Right now it only reports posture;
+    // once the planner exists this is where the FitnessSelector scores go.
+    g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(
+        SKIN_TEXT, 0.04f, 0.65f, 0.92f, 0.14f, MyGUI::Align::Default);
+
+    g_enableButton = client->createWidgetReal<MyGUI::Button>(
+        SKIN_BUTTON, 0.04f, 0.82f, 0.92f, 0.09f, MyGUI::Align::Default);
+    g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
+
+    Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
+    RefreshReadout();
+
+    return ts;
+}
+
+__declspec(dllexport) void startPlugin()
+{
+    if (KenshiLib::SUCCESS != KenshiLib::AddHook(
+            KenshiLib::GetRealAddress(&TitleScreen::_CONSTRUCTOR),
+            TitleScreen_hook, &TitleScreen_orig))
+        ErrorLog("Autopilot: could not hook TitleScreen");
+
+    if (KenshiLib::SUCCESS != KenshiLib::AddHook(
+            KenshiLib::GetRealAddress(&ActivePlatoon::periodicUpdate),
+            periodicUpdate_hook, &periodicUpdate_orig))
+        ErrorLog("Autopilot: could not hook ActivePlatoon::periodicUpdate");
+
+    DebugLog("Autopilot v2a (doctrine posture) loaded.");
+}

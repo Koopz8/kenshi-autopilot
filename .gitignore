@@ -1,0 +1,18 @@
+# build output
+x64/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.tlog
+*.log
+Debug/
+Release/
+.vs/
+
+# fetched dependencies (re-created by 1-setup.bat)
+deps/
+
+# built plugins land here
+mods/*/*.dll
