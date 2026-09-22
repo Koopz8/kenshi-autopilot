@@ -16,3 +16,6 @@ deps/
 
 # built plugins land here
 mods/*/*.dll
+
+# the VS2010 iso, 2GB, do not commit
+iso/
