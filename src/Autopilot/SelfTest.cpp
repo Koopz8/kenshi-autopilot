@@ -501,7 +501,7 @@ void Frame()
     {
         int gang = 0; float dist = 0;
         g_huntTarget = Hunt::FindTarget(Squad(), &gang, &dist);
-        if (!g_huntTarget) { Log("hunt live check skipped: no hostiles nearby"); Go(ST_RECRUIT); break; }
+        if (!g_huntTarget) { Log("hunt live check skipped: no hostiles nearby"); Go(ST_CAPTURE); break; }
         g_huntStart = AvgDist(g_huntTarget);
         const int n = Hunt::Attack(Squad(), g_huntTarget);
         Log("hunt: " + Num(n) + " member(s) sent at " + g_huntTarget->getName() + " (group of " + Num(gang)
@@ -544,6 +544,20 @@ void Frame()
         int gang = 0; float dist = 0;
         Character* t = Hunt::FindTarget(Squad(), &gang, &dist);
         if (!t && g_huntTarget && g_huntTarget->isDown() && !g_huntTarget->isDead()) t = g_huntTarget;
+        if (!t && g_surveyOnly)
+        {
+            // Throwaway save: borrow the nearest bystander as a stand-in captive.
+            Character* m[16]; const int k = Members(m, 16);
+            Character* near_[64]; const int nn = k ? World::CharactersNear(m[0]->getPosition(), 1500.0f, near_, 64) : 0;
+            float bd = 1e9f;
+            for (int i = 0; i < nn; ++i)
+            {
+                Character* c = near_[i];
+                if (!c || c->isPlayerCharacter() || c->isDead() || c->isDown()) continue;
+                const float d = c->getPosition().distance(m[0]->getPosition());
+                if (d < bd) { bd = d; t = c; dist = d; }
+            }
+        }
         if (!t) { Log("capture live check skipped: no hostile to knock out"); Go(ST_RECRUIT); break; }
         MedicalSystem* med = t->getMedical();
         if (med) med->knockoutForceTimer(60.0f);
@@ -561,6 +575,21 @@ void Frame()
             Result(Captives::Captive() != NULL, std::string("capture: ") + (Captives::Captive()
                    ? Captives::Carrier()->getName() + " is carrying " + Captives::Captive()->getName()
                    : std::string("nobody picked up after 90s")));
+            if (Captives::Captive())
+            {
+                Captives::Offer o; std::string rep;
+                const bool found = Captives::FindBuyer(Captives::Captive(), Captives::Carrier()->getPosition(), o, &rep);
+                DebugLog("SELFTEST sell survey for " + Captives::Captive()->getName() + " (bounty "
+                         + Num(Captives::Bounty(Captives::Captive())) + ", slave price " + Num(Captives::SlavePrice(Captives::Captive())) + "):\n" + rep);
+                if (!found) Log("sell check skipped: no police or slaver nearby");
+                else
+                {
+                    const int before = Money::Get();
+                    const int paid = Captives::Sell(o);
+                    Result(paid > 0 && Money::Get() == before + paid, std::string("sell: ") + (o.bounty ? "bounty " : "slave ")
+                           + Num(paid) + " from " + o.buyer->getName() + " (" + o.where + "), money " + Num(before) + " -> " + Num(Money::Get()));
+                }
+            }
             Go(ST_RECRUIT);
         }
         break;

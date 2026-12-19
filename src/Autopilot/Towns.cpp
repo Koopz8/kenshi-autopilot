@@ -39,6 +39,22 @@ namespace World
 {
 bool HostileToPlayer(Character* c) { return c && FactionHostileToPlayer(c->getFaction()); }
 
+// Offsets from KenshiLib's Faction.h (1.0.65): myLawEnforcementFaction 0x38,
+// isALawEnforcementFaction 0x40, name 0x1A8 (an MSVC 2010 std::string, which
+// is the compiler this plugin is built with, so the layout matches).
+std::string FactionName(Faction* f)
+{
+    return f ? *reinterpret_cast<std::string*>(reinterpret_cast<char*>(f) + 0x1A8) : std::string();
+}
+bool IsLawFaction(Faction* f)
+{
+    return f && *reinterpret_cast<bool*>(reinterpret_cast<char*>(f) + 0x40);
+}
+Faction* LawOf(Faction* f)
+{
+    return f ? *reinterpret_cast<Faction**>(reinterpret_cast<char*>(f) + 0x38) : NULL;
+}
+
 int CharactersNear(const Ogre::Vector3& pos, float radius, Character** out, int max)
 {
     if (!ou) return 0;
