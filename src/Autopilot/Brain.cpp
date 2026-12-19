@@ -1,6 +1,7 @@
 // Brain.cpp - see Brain.h. VC++ 2010: no range-for, no std::to_string.
 
 #include "Brain.h"
+#include "Activities.h"
 
 #include <Debug.h>
 #include <kenshi/Character.h>
@@ -11,6 +12,7 @@
 #include <ogre/OgreVector3.h>
 
 #include <deque>
+#include <map>
 #include <cstdio>
 
 #define WIN32_LEAN_AND_MEAN
@@ -32,6 +34,8 @@ namespace
     DWORD  g_prevAt = 0;
     const DWORD REPEAT_MS = 6000;
 
+    std::map<Character*, DWORD> g_treatedAt;   // patient -> when help was sent
+    const DWORD TREAT_COOLDOWN_MS = 30000;
     bool   g_retreating = false;   // for the "broke contact" line
     // After a retreat, keep running for a while before stopping to treat
     // anyone: combat can drop out for a moment while the enemy gives chase.
@@ -69,11 +73,12 @@ namespace
     }
 
     // The downed member who most needs help: lowest blood, not already carried.
-    int WorstDowned(const SquadView& v)
+    int WorstDowned(const SquadView& v, bool skipTreated = false)
     {
         int worst = -1; float low = 2.0f;
         for (int i = 0; i < v.n; ++i)
-            if (v.m[i].down && !v.m[i].dead && !v.m[i].carried && v.m[i].blood01 < low)
+            if (v.m[i].down && !v.m[i].dead && !v.m[i].carried && v.m[i].blood01 < low
+                && !(skipTreated && v.m[i].treatedRecently))
             { low = v.m[i].blood01; worst = i; }
         return worst;
     }
@@ -85,8 +90,10 @@ namespace
         for (int i = 0; i < v.n; ++i)
         {
             const MemberView& m = v.m[i];
-            if (m.dead || m.down) continue;
-            if ((m.bleeding || m.blood01 < 0.6f) && m.blood01 < low) { low = m.blood01; worst = i; }
+            if (m.dead || m.down || m.treatedRecently) continue;
+            // First aid stops bleeding; it does nothing for blood already lost
+            // (that needs rest), so only the bleeding count as wounded.
+            if (m.bleeding && m.blood01 < low) { low = m.blood01; worst = i; }
         }
         return worst;
     }
@@ -118,6 +125,10 @@ namespace
             m.down     = !m.dead && c->isDown();
             m.inCombat = !m.dead && !m.down && c->isInCombatMode(true, true);
             m.carried  = c->isBeingCarried();
+            {
+                std::map<Character*, DWORD>::const_iterator it = g_treatedAt.find(c);
+                m.treatedRecently = it != g_treatedAt.end() && GetTickCount() - it->second < TREAT_COOLDOWN_MS;
+            }
             MedicalSystem* med = c->getMedical();
             if (med)
             {
@@ -220,6 +231,8 @@ namespace
         Character* patient = MemberAt(squad, subject);
         if (!medic || !patient) return;
         medic->addOrder(NULL, FIRST_AID_ORDER, patient, false, true, patient->getPosition());
+        g_treatedAt[patient] = GetTickCount();
+        if (g_treatedAt.size() > 256) g_treatedAt.clear();
         if (midFight)
             Think(Name(squad, actor) + " breaks off to drag " + Name(squad, subject) + " back up");
         else if (actor == subject)
@@ -268,7 +281,7 @@ Decision Decide(const SquadView& v, const Doctrine::Traits& t)
         // 2. A loyal squad goes back for its own mid-fight, if someone is free.
         if (t.loyalty >= 0.75f)
         {
-            const int patient = WorstDowned(v);
+            const int patient = WorstDowned(v, true);
             if (patient >= 0)
             {
                 const int helper = PickHelper(v, patient, false);
@@ -279,7 +292,7 @@ Decision Decide(const SquadView& v, const Doctrine::Traits& t)
     }
 
     // 3. Quiet: treat the downed first, then the wounded.
-    int patient = WorstDowned(v);
+    int patient = WorstDowned(v, true);
     if (patient < 0) patient = WorstWounded(v);
     if (patient >= 0)
     {
@@ -323,9 +336,12 @@ void Tick(ActivePlatoon* squad)
 
     switch (d.act)
     {
-    case ACT_RETREAT:  IssueRetreat(squad, v, t); g_retreating = true; g_retreatUntil = now + RETREAT_COMMIT_MS; break;
-    case ACT_RESCUE:   IssueFirstAid(squad, d.actor, d.subject, true); break;
-    case ACT_PATCH_UP: IssueFirstAid(squad, d.actor, d.subject, false); break;
+    case ACT_RETREAT:  if (!Activities::On(Activities::RETREAT)) return;
+                       IssueRetreat(squad, v, t); g_retreating = true; g_retreatUntil = now + RETREAT_COMMIT_MS; break;
+    case ACT_RESCUE:   if (!Activities::On(Activities::MEDIC)) return;
+                       IssueFirstAid(squad, d.actor, d.subject, true); break;
+    case ACT_PATCH_UP: if (!Activities::On(Activities::MEDIC)) return;
+                       IssueFirstAid(squad, d.actor, d.subject, false); break;
     default: return;
     }
     g_last = d;
@@ -381,7 +397,7 @@ int UnitTests(std::string& report)
     loyal.loyalty = 0.9f;
     Doctrine::Traits disloyal = loyal; disloyal.loyalty = 0.1f;
 
-    Case cases[16]; int nc = 0;
+    Case cases[24]; int nc = 0;
 
     // Quiet, everyone fine: do nothing.
     { SquadView v = MakeSquad(5);
@@ -430,6 +446,15 @@ int UnitTests(std::string& report)
       Decision d = Decide(v, careful);
       cases[nc].name = "solo and bleeding: treats themself";
       cases[nc++].ok = d.act == ACT_PATCH_UP && d.actor == 0 && d.subject == 0; }
+
+    // Someone was just treated: don't send help again.
+    { SquadView v = MakeSquad(3);
+      v.m[1].bleeding = true; v.m[1].blood01 = 0.5f; v.m[1].treatedRecently = true;
+      cases[nc].name = "recently treated member isn't re-treated";
+      cases[nc++].ok = Decide(v, careful).act == ACT_NONE;
+      v.m[1].bleeding = false; v.m[1].treatedRecently = false; v.m[1].blood01 = 0.4f;
+      cases[nc].name = "low blood but not bleeding: no first aid";
+      cases[nc++].ok = Decide(v, careful).act == ACT_NONE; }
 
     // Everyone down: nothing to do (and no crash).
     { SquadView v = MakeSquad(3);

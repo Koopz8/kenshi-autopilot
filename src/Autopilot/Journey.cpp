@@ -4,6 +4,7 @@
 
 #include <Debug.h>
 #include "Towns.h"
+#include "Activities.h"
 #include <kenshi/Character.h>
 #include <kenshi/Platoon.h>
 #include <kenshi/RootObject.h>
@@ -22,7 +23,7 @@ namespace Journey
 {
 namespace
 {
-    bool        g_enabled = false;
+    bool        g_wasOn = false;
     void*   g_dest = NULL;
     std::string g_destName;
     void*   g_lastVisited = NULL;
@@ -72,7 +73,13 @@ namespace
         return b;
     }
 
-    std::string TownName(void* t) { return Towns::Name(t); }
+    // Undiscovered towns report their name as "Unknown"; say it like a person would.
+    std::string TownName(void* t)
+    {
+        const std::string n = Towns::Name(t);
+        if (n.empty() || n == "Unknown" || n == "unknown") return "somewhere unexplored";
+        return n;
+    }
 
     // The destination's position; drops the destination if the town is gone.
     bool DestPos(Ogre::Vector3& out)
@@ -174,18 +181,15 @@ float Score(const Candidate& c, const Doctrine::Traits& t)
     return s > 0.01f ? s : 0.01f;
 }
 
-void SetEnabled(bool on)
-{
-    if (on == g_enabled) return;
-    g_enabled = on;
-    if (on) Phase_(PH_CHOOSE);
-    DebugLog(on ? "journey: on" : "journey: off");
-}
-bool Enabled() { return g_enabled; }
+void SetEnabled(bool on) { Activities::Set(Activities::TRAVEL, on); }
+bool Enabled() { return Activities::On(Activities::TRAVEL); }
 
 void Tick(ActivePlatoon* squad, bool brainBusy)
 {
-    if (!g_enabled || !squad) return;
+    const bool on = Enabled();
+    if (on && !g_wasOn) Phase_(PH_CHOOSE);     // just switched on: pick fresh
+    g_wasOn = on;
+    if (!on || !squad) return;
     const Doctrine::Traits& t = Doctrine::Current();
     const DWORD now = GetTickCount();
 
@@ -227,7 +231,9 @@ void Tick(ActivePlatoon* squad, bool brainBusy)
         const float d = here.distance(there);
         if (d < ARRIVE_DIST)
         {
-            Brain::Narrate("Made it to " + g_destName);
+            const std::string was = g_destName;
+            g_destName = TownName(g_dest);        // discovered now, so it may have a name
+            Brain::Narrate(was != g_destName ? "Found " + g_destName + "!" : "Made it to " + g_destName);
             g_lastVisited = g_dest;
             Phase_(PH_REST);
             break;
@@ -252,7 +258,7 @@ void Tick(ActivePlatoon* squad, bool brainBusy)
 
 std::string Status()
 {
-    if (!g_enabled) return "Travel: off";
+    if (!Enabled()) return "Travel: off";
     switch (g_phase)
     {
     case PH_TRAVEL: return "Heading to " + g_destName;

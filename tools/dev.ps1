@@ -17,6 +17,7 @@ param(
     [switch]$NoBuild,
     [switch]$Play,
     [switch]$Probe,
+    [switch]$Force,      # also close a Kenshi this script didn't start
     [string[]]$Mods = @('Autopilot')      # add DoctrineProbe / SmokeTest when needed
 )
 $ErrorActionPreference = 'Stop'
@@ -43,7 +44,19 @@ if (-not $NoBuild) {
 }
 
 # --- close any running Kenshi (it locks the DLLs) ---------------------------
-Get-Process kenshi_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
+# Never close a game the player is in. Only a Kenshi this script started
+# (its PID is recorded below) gets closed without -Force.
+New-Item -ItemType Directory -Force $out | Out-Null
+$pidFile = Join-Path $out 'kenshi.pid'
+$ours = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
+foreach ($p in @(Get-Process kenshi_x64 -ErrorAction SilentlyContinue)) {
+    if ($p.Id -eq $ours -or $Force) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+    else {
+        Write-Host "Kenshi is running (pid $($p.Id)) and this script didn't start it." -ForegroundColor Yellow
+        Write-Host "Close the game first, or pass -Force." -ForegroundColor Yellow
+        exit 4
+    }
+}
 Start-Sleep -Milliseconds 500
 
 # --- install + enable -----------------------------------------------------
@@ -131,6 +144,7 @@ $started = Get-Date
 $exe = Join-Path $kenshi 'RE_Kenshi\Kenshi_x64.exe'
 if (-not (Test-Path $exe)) { $exe = Join-Path $kenshi 'kenshi_x64.exe' }
 $proc = Start-Process $exe -WorkingDirectory $kenshi -PassThru
+Set-Content $pidFile $proc.Id
 $null = Press-Play $proc
 Write-Host "Kenshi launched$(if (-not $Play) { ", self-test on save '$Save'" })"
 if ($Play) { return }
@@ -148,7 +162,9 @@ while (((Get-Date) - $started).TotalSeconds -lt $TimeoutSec) {
     }
 }
 Start-Sleep -Seconds 1
-Get-Process kenshi_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process kenshi_x64 -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $proc.Id -or $_.StartTime -ge $started } |
+    Stop-Process -Force
+Remove-Item $pidFile -ErrorAction SilentlyContinue
 Remove-Item $trigger, $probeTrigger -ErrorAction SilentlyContinue
 
 # --- report ---------------------------------------------------------------

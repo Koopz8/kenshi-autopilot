@@ -9,6 +9,8 @@
 #include "SelfTest.h"
 #include "Brain.h"
 #include "Journey.h"
+#include "Loot.h"
+#include "Activities.h"
 
 #include <Debug.h>
 
@@ -131,9 +133,29 @@ namespace
         ApplyPresetToUI(Doctrine::GetPreset((Doctrine::Preset)atoi(s.c_str())));
     }
 
+    MyGUI::Button* g_activityButtons[Activities::COUNT] = { 0 };
+
+    void RefreshActivities()
+    {
+        for (int i = 0; i < Activities::COUNT; ++i)
+            if (g_activityButtons[i])
+                g_activityButtons[i]->setCaption(std::string(Activities::Name((Activities::Id)i))
+                    + (Activities::On((Activities::Id)i) ? ": ON" : ": off"));
+    }
+
+    void OnToggleActivity(MyGUI::WidgetPtr sender)
+    {
+        const std::string& s = sender->getUserString("activity");
+        if (s.empty()) return;
+        Activities::Toggle((Activities::Id)atoi(s.c_str()));
+        RefreshActivities();
+        RefreshReadout();
+    }
+
     void OnToggleTravel(MyGUI::WidgetPtr)
     {
         Journey::SetEnabled(!Journey::Enabled());
+        RefreshActivities();
         RefreshReadout();
     }
 
@@ -166,7 +188,8 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             g_lastTickMs = now;
             Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
             Brain::Tick(thisptr);
-            Journey::Tick(thisptr, Brain::Busy());
+            Loot::Tick(thisptr, Brain::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy());
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();
@@ -296,6 +319,26 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     g_travelButton = client->createWidgetReal<MyGUI::Button>(
         SKIN_BUTTON, 0.61f, 0.87f, 0.35f, 0.08f, MyGUI::Align::Default);
     g_travelButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleTravel);
+
+    step = "activities window";
+    {
+        const int n = Activities::COUNT;
+        MyGUI::Window* aw = gui->createWidgetReal<MyGUI::Window>(
+            SKIN_WINDOW, 0.29f, 0.14f, 0.13f, 0.06f + 0.045f * n,
+            MyGUI::Align::Default, "Window", "AutopilotActivitiesWindow");
+        aw->setCaption("Activities");
+        MyGUI::Widget* ac = aw->getClientWidget();
+        for (int i = 0; i < n; ++i)
+        {
+            MyGUI::Button* b = ac->createWidgetReal<MyGUI::Button>(
+                SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
+            char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
+            b->setUserString("activity", idx);
+            b->eventMouseButtonClick += MyGUI::newDelegate(OnToggleActivity);
+            g_activityButtons[i] = b;
+        }
+        RefreshActivities();
+    }
 
     step = "readout";
     Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));

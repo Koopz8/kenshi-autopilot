@@ -30,8 +30,9 @@ namespace Brain
         bool  carried;     // someone is already carrying them
         float blood01;     // blood / max blood, 0..1
         bool  bleeding;
+        bool  treatedRecently;   // someone was sent to them in the last 30 s
         MemberView() : down(false), dead(false), inCombat(false), carried(false),
-                       blood01(1.0f), bleeding(false) {}
+                       blood01(1.0f), bleeding(false), treatedRecently(false) {}
     };
 
     struct SquadView

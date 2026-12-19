@@ -1,0 +1,23 @@
+// Activities.h - what the autopilot is allowed to do, one switch each.
+//
+// The Activities panel shows a button per entry, so the player picks what
+// they want to watch. Every behaviour module checks its switch.
+
+#pragma once
+
+namespace Activities
+{
+    enum Id
+    {
+        RETREAT,     // pull out of a losing fight (Brain)
+        MEDIC,       // revive the downed, patch up the wounded (Brain)
+        TRAVEL,      // pick towns and walk there (Journey)
+        LOOT,        // strip enemy bodies after a fight (Loot)
+        COUNT
+    };
+
+    bool        On(Id a);
+    void        Set(Id a, bool on);
+    void        Toggle(Id a);
+    const char* Name(Id a);       // button label, e.g. "Looting"
+}

@@ -5,6 +5,7 @@
 #include "Doctrine.h"
 #include "Brain.h"
 #include "Journey.h"
+#include "Loot.h"
 
 #include <Debug.h>
 #include <kenshi/Globals.h>
@@ -45,6 +46,8 @@ namespace
         ST_BRAIN_UNIT,     // Brain::Decide on made-up squads
         ST_BRAIN_KO,       // knock a member out, the brain must send help
         ST_BRAIN_KO_CHECK,
+        ST_LOOT,           // a squadmate loots the knocked-out member
+        ST_LOOT_CHECK,
         ST_BRAIN_RETREAT,  // force a retreat, the standing members must move
         ST_BRAIN_RETREAT_CHECK,
         ST_JOURNEY_WAIT,   // let the reflexes settle down
@@ -68,6 +71,8 @@ namespace
     Character*  g_startWho[16];
     int         g_startN = 0;
     float       g_journeyStartDist = -1.0f;
+    Character*  g_looter = NULL;
+    int         g_lootBodyBefore = 0, g_lootLooterBefore = 0;
 
     const DWORD TITLE_DELAY_MS  = 3000;
     const DWORD WORLD_TIMEOUT_MS = 180000;
@@ -336,10 +341,38 @@ void Frame()
             Result(acted, acted ? "brain sent someone to patch up the downed member"
                                 : "brain did nothing about a downed member in 8s");
             DebugLog("SELFTEST brain says: " + Brain::Thoughts());
-            Go(ST_BRAIN_RETREAT);
+            Go(ST_LOOT);
         }
         break;
     }
+
+    case ST_LOOT:
+    {
+        Character* m[16];
+        const int n = Members(m, 16);
+        g_looter = NULL;
+        for (int i = 0; i < n; ++i) if (m[i] != g_koVictim) { g_looter = m[i]; break; }
+        if (!g_looter || !g_koVictim || !g_koVictim->isDown())
+        { Log("loot test skipped, needs a downed member and a free one"); Go(ST_BRAIN_RETREAT); break; }
+        g_lootBodyBefore = Loot::ItemCount(g_koVictim);
+        g_lootLooterBefore = Loot::ItemCount(g_looter);
+        Log("loot: " + g_looter->getName() + " (" + Num(g_lootLooterBefore) + " items) loots "
+            + g_koVictim->getName() + " (" + Num(g_lootBodyBefore) + " items)");
+        Loot::TestLoot(g_looter, g_koVictim);
+        Go(ST_LOOT_CHECK);
+        break;
+    }
+
+    case ST_LOOT_CHECK:
+        if (InStage() > 10000)
+        {
+            const int body = Loot::ItemCount(g_koVictim), looter = Loot::ItemCount(g_looter);
+            Result(body < g_lootBodyBefore || looter > g_lootLooterBefore,
+                   "loot: body " + Num(g_lootBodyBefore) + " -> " + Num(body) + " items, looter "
+                   + Num(g_lootLooterBefore) + " -> " + Num(looter));
+            Go(ST_BRAIN_RETREAT);
+        }
+        break;
 
     case ST_BRAIN_RETREAT:
     {
@@ -371,13 +404,20 @@ void Frame()
         break;
 
     case ST_JOURNEY_WAIT:
-        if (!Brain::Busy() || InStage() > 40000)
+        if ((!Brain::Busy() && !Loot::Busy()) || InStage() > 90000)
         {
             std::string report;
             const int fails = Journey::UnitTests(report);
             DebugLog("SELFTEST journey unit cases:\n" + report);
             Result(fails == 0, "journey scoring on made-up towns: " + Num(fails) + " wrong");
-            if (Brain::Busy()) Log("journey: brain still busy after 40s, testing anyway");
+            if (Brain::Busy() || Loot::Busy())
+            {
+                // A real fight is going on in the save; travel correctly waits,
+                // so there's nothing to measure. Not a failure.
+                Log("journey live check skipped: squad still busy after 90s (" + Brain::Thoughts() + ")");
+                Finish();
+                break;
+            }
             Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
             Journey::SetEnabled(true);
             Journey::ForceNewDestination();

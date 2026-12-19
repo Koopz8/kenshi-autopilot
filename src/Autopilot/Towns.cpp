@@ -15,21 +15,46 @@
 #include <kenshi/Town.h>
 #include <kenshi/FactionRelations.h>
 #include <kenshi/PlayerInterface.h>
+#include <kenshi/Character.h>
+#include "World.h"
 
-namespace Towns
-{
 namespace
 {
-    bool Hostile(TownBase* t)
+    bool FactionHostileToPlayer(Faction* theirs)
     {
         Faction* mine = (ou && ou->player) ? ou->player->getFaction() : NULL;
-        Faction* theirs = t ? t->getFaction() : NULL;
         if (!mine || !theirs || theirs == mine) return false;
         // Faction.h pulls in boost::thread, which we can't link, so read
         // Faction::relations by its offset from that header (0x78).
         FactionRelations* rel = *reinterpret_cast<FactionRelations**>(reinterpret_cast<char*>(theirs) + 0x78);
         return rel && rel->isEnemy(mine);
     }
+}
+
+namespace World
+{
+bool HostileToPlayer(Character* c) { return c && FactionHostileToPlayer(c->getFaction()); }
+
+int CharactersNear(const Ogre::Vector3& pos, float radius, Character** out, int max)
+{
+    if (!ou) return 0;
+    lektor<RootObject*> found;
+    ou->getCharactersWithinSphere(found, pos, radius, radius, radius, max, max, NULL);
+    int n = 0;
+    for (uint32_t i = 0; i < found.size() && n < max; ++i)
+    {
+        RootObject* o = found[i];
+        if (o && o->getDataType() == CHARACTER) out[n++] = static_cast<Character*>(o);
+    }
+    return n;
+}
+}
+
+namespace Towns
+{
+namespace
+{
+    bool Hostile(TownBase* t) { return t && FactionHostileToPlayer(t->getFaction()); }
 
     std::string NameOf(TownBase* t)
     {
