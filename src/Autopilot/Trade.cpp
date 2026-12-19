@@ -1,5 +1,6 @@
 // Trade.cpp - see Trade.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Trade.h"
 #include "Activities.h"
 #include "Journey.h"
@@ -253,6 +254,7 @@ void Tick(ActivePlatoon* squad, bool busy)
             char b[96]; sprintf_s(b, sizeof(b), " sells %d item%s", n, n == 1 ? "" : "s");
             if (n) Brain::Narrate(g_seller->getName() + b + " at " + g_shopName + " for " + Money::Fmt(earned)
                            + " (" + Money::Fmt(Money::Get()) + " total)");
+            if (n) Chronicle::Record(Chronicle::TRADE, g_seller->getName() + b + " at " + g_shopName + " for " + Money::Fmt(earned), earned);
             void* stock = Towns::ShopStock(Journey::RestingIn());
             int got = 0; std::string rep;
             const int budget = Money::Get() / 4;            // never spend more than a quarter

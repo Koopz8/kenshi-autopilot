@@ -1,5 +1,6 @@
 // Journey.cpp - see Journey.h. VC++ 2010: no range-for, no std::to_string.
 
+#include "Chronicle.h"
 #include "Journey.h"
 
 #include <Debug.h>
@@ -234,6 +235,8 @@ void Tick(ActivePlatoon* squad, bool brainBusy)
             const std::string was = g_destName;
             g_destName = TownName(g_dest);        // discovered now, so it may have a name
             Brain::Narrate(was != g_destName ? "Found " + g_destName + "!" : "Made it to " + g_destName);
+            if (was != g_destName) Chronicle::Record(Chronicle::TOWN_FOUND, "Discovered " + g_destName);
+            else Chronicle::Record(Chronicle::ARRIVED, "Reached " + g_destName);
             g_lastVisited = g_dest;
             Phase_(PH_REST);
             break;

@@ -1,10 +1,11 @@
-﻿// Autopilot.cpp â€” plugin entry, tactical clock, and the doctrine panel.
+// Autopilot.cpp — plugin entry, tactical clock, and the doctrine panel.
 //
 // This is v2a from the design doc's build order: doctrine's posture half only.
 // No planner, no campaigns, no interrupts yet. The gate it has to pass is
-// simple and behavioural â€” move the Caution slider, and the next fight looks
+// simple and behavioural — move the Caution slider, and the next fight looks
 // different. If that doesn't feel real, nothing built on top of it will.
 
+#include "Chronicle.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -51,7 +52,7 @@ namespace
     const char* SKIN_TEXT   = "Kenshi_TextboxStandardText";
 
     // NOTE: Kenshi's own MyGUI::Slider wrapper (kenshi/gui/MyGUI_Slider.h) is
-    // reconstructed for LAYOUT ONLY â€” every one of its methods is no_addr, so a
+    // reconstructed for LAYOUT ONLY — every one of its methods is no_addr, so a
     // plugin cannot call setScrollRange / getScrollValue on it. Build sliders
     // from plain MyGUI::ScrollBar, which is fully available in the bundled
     // MyGUI headers.
@@ -63,6 +64,8 @@ namespace
 
     MyGUI::TextBox* g_postureLabel = NULL;
     MyGUI::TextBox* g_thoughtLabel = NULL;
+    MyGUI::TextBox* g_chronicleLabel = NULL;
+    std::string g_shownChronicle;
     std::string     g_shownThoughts;
     MyGUI::Button*  g_enableButton = NULL;
     MyGUI::Button*  g_travelButton = NULL;
@@ -167,14 +170,15 @@ namespace
     void OnToggleEnabled(MyGUI::WidgetPtr)
     {
         g_enabled = !g_enabled;
+        if (g_enabled) Chronicle::StartSession("Autopilot engaged");
         DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
         RefreshReadout();
     }
 }
 
 // ---------------------------------------------------------------------------
-// Tactical clock â€” ActivePlatoon::periodicUpdate, filtered to player squads.
-// Design doc Â§4: this fires once per SQUAD, not once per character per frame.
+// Tactical clock — ActivePlatoon::periodicUpdate, filtered to player squads.
+// Design doc §4: this fires once per SQUAD, not once per character per frame.
 // ---------------------------------------------------------------------------
 
 bool g_testNoPosture = false;   // self-test bisect switch
@@ -215,6 +219,12 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
+            Chronicle::Tick(thisptr);
+            if (g_chronicleLabel)
+            {
+                const std::string ch = Chronicle::Tally() + "\n\n" + Chronicle::Recent(9);
+                if (ch != g_shownChronicle) { g_shownChronicle = ch; g_chronicleLabel->setCaption(ch); }
+            }
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();
@@ -230,6 +240,7 @@ void Autopilot_SetEnabled(bool on)
     if (on == g_enabled) return;
     g_enabled = on;
     DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
+    if (g_enabled) Chronicle::StartSession("Autopilot engaged");
     RefreshReadout();
 }
 bool Autopilot_PanelBuilt() { return g_enableButton != NULL; }
@@ -298,7 +309,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
         SKIN_WINDOW, 0.02f, 0.14f, 0.26f, 0.66f,
         MyGUI::Align::Default, "Window", "AutopilotDoctrineWindow");
-    w->setCaption("Autopilot â€” Doctrine");
+    w->setCaption("Autopilot — Doctrine");
     MyGUI::Widget* client = w->getClientWidget();
 
     step = "sliders";
@@ -324,7 +335,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         b->eventMouseButtonClick += MyGUI::newDelegate(OnPreset);
     }
 
-    // Legibility line â€” design doc Â§7.5. Right now it only reports posture;
+    // Legibility line — design doc §7.5. Right now it only reports posture;
     // once the planner exists this is where the FitnessSelector scores go.
     step = "posture label";
     g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(
@@ -363,6 +374,19 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
             g_activityButtons[i] = b;
         }
         RefreshActivities();
+    }
+
+    step = "chronicle window";
+    {
+        MyGUI::Window* cw = gui->createWidgetReal<MyGUI::Window>(
+            SKIN_WINDOW, 0.43f, 0.14f, 0.30f, 0.40f,
+            MyGUI::Align::Default, "Window", "AutopilotChronicleWindow");
+        cw->setCaption("Chronicle");
+        g_chronicleLabel = cw->getClientWidget()->createWidgetReal<MyGUI::TextBox>(
+            SKIN_TEXT, 0.03f, 0.02f, 0.94f, 0.96f, MyGUI::Align::Stretch);
+        // No in-game clock exists on the title screen (reading it crashed), so
+        // the tally waits for the first tick.
+        g_chronicleLabel->setCaption("The squad's story starts when a game is loaded.");
     }
 
     step = "readout";

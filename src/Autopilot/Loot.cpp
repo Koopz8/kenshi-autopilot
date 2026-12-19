@@ -1,5 +1,6 @@
 // Loot.cpp - see Loot.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Loot.h"
 #include "Activities.h"
 #include "World.h"
@@ -104,6 +105,8 @@ namespace
                 char b[64]; sprintf_s(b, sizeof(b), ": %d item%s", n, n == 1 ? "" : "s");
                 Brain::Narrate(j.looter->getName() + " strips " + j.body->getName() + b
                                + (worth > 0 ? ", worth " + Cats(worth) : std::string()));
+                if (n) Chronicle::Record(Chronicle::LOOT, j.looter->getName() + " looted " + j.body->getName() + b
+                                         + (worth > 0 ? ", worth " + Cats(worth) : std::string()));
                 finished = true;
             }
             else if (now - j.lastOrder > 5000) WalkTo(j);

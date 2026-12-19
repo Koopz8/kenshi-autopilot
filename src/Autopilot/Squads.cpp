@@ -1,5 +1,6 @@
 // Squads.cpp - see Squads.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Squads.h"
 #include "Activities.h"
 
@@ -99,6 +100,7 @@ ActivePlatoon* Split(ActivePlatoon* lead, int count)
     g_escorts.insert(fresh);
     Brain::Narrate("The squad is getting big. " + names + (moved == 1 ? " splits" : " split")
                    + " off as an escort and follows");
+    Chronicle::Record(Chronicle::SPLIT, names + " split off as an escort squad");
     return fresh;
 }
 

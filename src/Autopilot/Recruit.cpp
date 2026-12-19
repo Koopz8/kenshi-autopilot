@@ -1,5 +1,6 @@
 // Recruit.cpp - see Recruit.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Recruit.h"
 #include "Activities.h"
 #include "World.h"
@@ -145,6 +146,7 @@ bool Hire(ActivePlatoon* squad, Character* who, int fee)
     if (!ou->player->recruit(who, false)) return false;
     if (fee > 0) ::Money::Take(fee);
     Brain::Narrate(name + " joins the squad" + (fee > 0 ? " for " + Cats(fee) : std::string()));
+    Chronicle::Record(Chronicle::RECRUIT, name + " joined the squad" + (fee > 0 ? " for " + Cats(fee) : std::string()));
     return true;
 }
 

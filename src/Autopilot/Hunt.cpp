@@ -1,5 +1,6 @@
 // Hunt.cpp - see Hunt.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Hunt.h"
 #include "Activities.h"
 #include "World.h"
@@ -160,5 +161,6 @@ void Tick(ActivePlatoon* squad, bool busy)
     g_cooldownUntil = now + COOLDOWN_MS;
     sprintf_s(b, sizeof(b), "%d against %d", ours, gang);
     Brain::Narrate("Going after " + target->getName() + " (" + b + ")");
+    Chronicle::Record(Chronicle::OTHER, "Picked a fight with " + target->getName() + " (" + b + ")");
 }
 }

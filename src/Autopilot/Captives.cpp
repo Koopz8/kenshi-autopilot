@@ -1,5 +1,6 @@
 // Captives.cpp - see Captives.h. VC++ 2010.
 
+#include "Chronicle.h"
 #include "Captives.h"
 #include "Activities.h"
 #include "World.h"
@@ -136,6 +137,9 @@ int Sell(const Offer& o)
     Brain::Narrate(g_carrier->getName() + (o.bounty ? " turns in " : " sells ") + captive->getName()
                    + " to " + o.buyer->getName() + " for " + Money::Fmt(o.price)
                    + (o.bounty ? " bounty" : "") + " (" + Money::Fmt(Money::Get()) + " total)");
+    Chronicle::Record(o.bounty ? Chronicle::BOUNTY : Chronicle::SLAVE_SOLD,
+                      g_carrier->getName() + (o.bounty ? " claimed the bounty on " : " sold ") + captive->getName()
+                      + " to " + o.buyer->getName() + " for " + Money::Fmt(o.price), o.price);
     g_skip.insert(captive);
     g_captive = g_carrier = NULL; g_lifted = false; g_selling = false;
     return o.price;
@@ -184,6 +188,7 @@ void Tick(ActivePlatoon* squad, bool busy)
             {
                 g_lifted = true;
                 Brain::Narrate(g_carrier->getName() + " hoists " + g_captive->getName() + " over a shoulder");
+                Chronicle::Record(Chronicle::CAPTURE, g_carrier->getName() + " took " + g_captive->getName() + " captive");
             }
             else if (!g_captive->isDown() && now - g_started > 3000) Drop("woke up");
             else if (g_carrier->isDead() || g_carrier->isDown() || now - g_started > PICKUP_MS) Drop("timed out");

@@ -1,6 +1,7 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Chronicle.h"
 #include "SelfTest.h"
 #include "Doctrine.h"
 #include "Brain.h"
@@ -216,6 +217,7 @@ void Init()
     }
     if (g_save.empty()) { ErrorLog("SELFTEST autopilot_selftest.txt is empty, need a save name"); return; }
     Log("armed, save '" + g_save + "'");
+    Chronicle::KeepFile(false);   // test runs stay out of the player's chronicle
     Go(ST_WAIT_TITLE);
 }
 
@@ -350,6 +352,13 @@ void Frame()
         DebugLog("SELFTEST brain unit cases:\n" + report);
         Result(fails == 0, "brain decisions on made-up squads: " + Num(fails) + " wrong");
         Result(Hunt::UnitTests() == 0, "fight-picking odds on made-up groups: " + Num(Hunt::UnitTests()) + " wrong");
+        {
+            const int before = Chronicle::Count(Chronicle::OTHER);
+            Chronicle::Record(Chronicle::OTHER, "Self-test checked the chronicle");
+            const std::string r = Chronicle::Recent(1);
+            Result(Chronicle::Count(Chronicle::OTHER) == before + 1 && r.find("Day ") == 0 && r.find("Self-test") != std::string::npos,
+                   "chronicle records with an in-game date: " + r.substr(0, r.find('\n')));
+        }
         Go(ST_BRAIN_KO);
         break;
     }

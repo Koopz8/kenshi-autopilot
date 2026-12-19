@@ -1,5 +1,6 @@
 // Brain.cpp - see Brain.h. VC++ 2010: no range-for, no std::to_string.
 
+#include "Chronicle.h"
 #include "Brain.h"
 #include "Activities.h"
 
@@ -312,7 +313,11 @@ void Tick(ActivePlatoon* squad)
     bool combat = false;
     for (int i = 0; i < v.n; ++i) if (v.m[i].inCombat) combat = true;
     if (g_wasInCombat && !combat)
+    {
         Think(g_retreating ? "Broke contact. Regrouping" : "Fight's over");
+        if (g_retreating) Chronicle::Record(Chronicle::FIGHT_LOST, "Lost a fight and got away");
+        else Chronicle::Record(Chronicle::FIGHT_WON, "Came out of a fight on top");
+    }
     if (!combat) g_retreating = false;
     g_wasInCombat = combat;
 
