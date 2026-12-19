@@ -1,6 +1,7 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Captivity.h"
 #include "Conquest.h"
 #include "Director.h"
 #include "Chronicle.h"
@@ -72,6 +73,8 @@ namespace
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_SQUAD,          // (survey only) split one member into a new squad
         ST_SQUAD_CHECK,
+        ST_ENSLAVED,       // (survey only) research: shackle members, probe escape orders
+        ST_ENSLAVED_CHECK,
         ST_CONQUEST,       // (survey only) size up hostile towns, march on one
         ST_CONQUEST_CHECK,
         ST_BASE,           // (survey only) research: place a camp site and try to build it
@@ -148,6 +151,7 @@ namespace
     Character* g_splitWho = NULL; int g_splitOldSize = 0; float g_splitStartGap = 0;
     Character* g_capCarrier = NULL;
     void* g_site = NULL; int g_siteOrders = 0;
+    Character* g_slave[4]; int g_slaves = 0; Character* g_fellow = NULL; DWORD g_escapeSlot = 0xFFFFFFFF;
     void* g_conquestTown = NULL; DWORD g_lastStatusSlot = 0xFFFFFFFF;
     Character* g_huntTarget = NULL;
     float      g_huntStart = 0.0f;
@@ -686,10 +690,10 @@ void Frame()
     {
         ActivePlatoon* old = Squad();
         Character* m[16]; const int k = Members(m, 16);
-        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Go(ST_CONQUEST); break; }
+        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Go(ST_ENSLAVED); break; }
         g_splitOld = old; g_splitWho = m[k - 1]; g_splitOldSize = old->getSquadSize();
         g_splitNew = Squads::Split(old, 1);
-        if (!g_splitNew) { Result(false, "squad: split refused"); Go(ST_CONQUEST); break; }
+        if (!g_splitNew) { Result(false, "squad: split refused"); Go(ST_ENSLAVED); break; }
         // Walk the lead away so the escort has something to follow.
         Character* rest[16]; const int r = Members(rest, 16);
         for (int i = 0; i < r; ++i) rest[i]->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true, rest[i]->getPosition() + Ogre::Vector3(600, 0, 0));
@@ -709,6 +713,65 @@ void Frame()
             Character* rest[16]; const int r = Members(rest, 16);
             const float gap = r ? g_splitWho->getPosition().distance(rest[0]->getPosition()) : 0.0f;
             Result(gap < g_splitStartGap - 100.0f, "squad: escort followed, gap " + Num((long)g_splitStartGap) + " -> " + Num((long)gap));
+            Go(ST_ENSLAVED);
+        }
+        break;
+
+    case ST_ENSLAVED:
+    {
+        Character* m[16]; const int k = Members(m, 16);
+        if (k < 2) { Log("enslaved: need 2+ members"); Go(ST_CONQUEST); break; }
+        // An owner: the nearest character who isn't ours.
+        Character* nearby[128]; const int nn = World::CharactersNear(m[0]->getPosition(), 3000.0f, nearby, 128);
+        Character* owner = NULL; float bd = 1e9f;
+        for (int i = 0; i < nn; ++i)
+        {
+            if (!nearby[i] || nearby[i]->isPlayerCharacter() || nearby[i]->isDead()) continue;
+            const float d = nearby[i]->getPosition().distance(m[0]->getPosition());
+            if (d < bd) { bd = d; owner = nearby[i]; }
+        }
+        if (!owner) { Log("enslaved: nobody nearby to be the owner"); Go(ST_CONQUEST); break; }
+        g_slaves = 0;
+        for (int i = 1; i < k && g_slaves < 3; ++i)
+        {
+            const bool ok = Captivity::Chain(m[i], owner);
+            Log("enslaved: chain " + m[i]->getName() + " to " + owner->getName() + ": " + (ok ? "shackled" : "refused"));
+            Log("enslaved: " + Captivity::Describe(m[i]));
+            g_slave[g_slaves++] = m[i];
+        }
+        g_fellow = NULL;
+        for (int i = 0; i < nn && !g_fellow; ++i)
+        {
+            Character* o = nearby[i];
+            if (!o || o == owner || o->isPlayerCharacter() || o->isDead() || o->isAnimal()) continue;
+            if (Captivity::Chain(o, owner)) g_fellow = o;
+        }
+        Log("enslaved: fellow prisoner " + (g_fellow ? g_fellow->getName() : std::string("none")));
+        g_escapeSlot = 0xFFFFFFFF;
+        Go(ST_ENSLAVED_CHECK);
+        break;
+    }
+
+    case ST_ENSLAVED_CHECK:
+        // Captivity mode runs on its own now (the autopilot is on in survey
+        // mode). Just watch it for four minutes.
+        if (InStage() / 30000 != g_escapeSlot)
+        {
+            g_escapeSlot = InStage() / 30000;
+            for (int i = 0; i < g_slaves; ++i) DebugLog("SELFTEST enslaved: " + Captivity::Describe(g_slave[i]));
+            DebugLog("SELFTEST enslaved: status '" + Captivity::Status() + "'");
+        }
+        if (InStage() > 240000)
+        {
+            int still = 0;
+            for (int i = 0; i < g_slaves; ++i)
+            {
+                Log("enslaved: end " + Captivity::Describe(g_slave[i]));
+                if (Captivity::Captive(g_slave[i]) && g_slave[i]->isSlave() != ESCAPING_SLAVE) ++still;
+            }
+            Log("enslaved: chronicle enslaved " + Num(Chronicle::Count(Chronicle::ENSLAVED)) + ", escaped " + Num(Chronicle::Count(Chronicle::ESCAPED))
+                + ", fellow prisoner " + (g_fellow ? g_fellow->getName() + (g_fellow->isPlayerCharacter() ? " JOINED" : " did not join") : std::string("none")));
+            Result(Chronicle::Count(Chronicle::ENSLAVED) >= g_slaves, "captivity: noticed the squad was enslaved");
             Go(ST_CONQUEST);
         }
         break;

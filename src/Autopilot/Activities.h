@@ -20,6 +20,7 @@ namespace Activities
         SLAVING,     // carry off knocked-out enemies to sell or turn in (Captives)
         CAMERA,      // the camera follows whoever is doing something interesting (Director)
         CONQUEST,    // march on hostile towns the squad can beat and take them (Conquest)
+        ESCAPE,      // if enslaved: get stronger, break free, rally other prisoners (Captivity)
         COUNT
     };
 

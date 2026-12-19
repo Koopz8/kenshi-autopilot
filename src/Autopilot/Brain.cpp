@@ -1,5 +1,6 @@
 // Brain.cpp - see Brain.h. VC++ 2010: no range-for, no std::to_string.
 
+#include "Captivity.h"
 #include "Chronicle.h"
 #include "Brain.h"
 #include "Activities.h"
@@ -122,7 +123,9 @@ namespace
             Character* c = MemberAt(squad, i);
             MemberView& m = v.m[v.n++];
             if (!c) { m.dead = true; continue; }
-            m.dead     = c->isDead();
+            // A shackled or caged member is out of the squad's hands: Captivity
+            // looks after them, and medic orders would stop their escape.
+            m.dead     = c->isDead() || Captivity::Captive(c);
             m.down     = !m.dead && c->isDown();
             m.inCombat = !m.dead && !m.down && c->isInCombatMode(true, true);
             m.carried  = c->isBeingCarried();

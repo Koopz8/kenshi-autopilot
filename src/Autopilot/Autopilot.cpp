@@ -8,6 +8,7 @@
 #include "Chronicle.h"
 #include "Director.h"
 #include "Conquest.h"
+#include "Captivity.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -76,7 +77,8 @@ namespace
     std::string StatusText()
     {
         const std::string shot = Director::Shot();
-        const std::string war = Conquest::Status();
+        const std::string chains = Captivity::Status();
+        const std::string war = !chains.empty() ? chains : Conquest::Status();
         return Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot);
     }
 
@@ -219,13 +221,19 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             // A fight we just picked hasn't flagged anyone as in combat yet.
             Loot::Tick(thisptr, Brain::Busy() || Hunt::Busy());
             Captives::Tick(thisptr, Brain::Busy() || Hunt::Busy() || Loot::Busy());
-            Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy() || Hunt::Busy() || Captives::Busy());
-            Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
-            Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
-            Conquest::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captives::Busy());
-            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy() || Conquest::Busy());
+            Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy() || Hunt::Busy() || Captives::Busy() || Captivity::Busy());
+            Trade::Tick(thisptr, Brain::Busy() || Loot::Busy() || Captivity::Busy());
+            Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captivity::Busy());
+            Conquest::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captives::Busy() || Captivity::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy() || Conquest::Busy() || Captivity::Busy());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Chronicle::Tick(thisptr);
+            {
+                const lektor<Character*>& all = ou->player->getAllPlayerCharacters();
+                Character* pcs[64]; int pn = 0;
+                for (uint32_t i = 0; i < all.size() && pn < 64; ++i) if (all[i]) pcs[pn++] = all[i];
+                Captivity::Tick(pcs, pn);
+            }
             Director::Tick(thisptr);
             if (g_chronicleLabel)
             {
