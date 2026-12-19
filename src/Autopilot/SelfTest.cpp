@@ -713,12 +713,18 @@ void Frame()
                 Log("base: " + m[i]->getName() + " bought " + Num(got) + " building materials for " + Num(spent));
             }
             if (!stock) Log("base: no shop nearby for building materials");
+            for (int i = 0; i < k && i < 3; ++i)
+                Log("base: conjured " + Num(Base::GiveItem(m[i], "Building Materials", 10)) + " building materials for " + m[i]->getName());
         }
-        std::string rep;
-        g_site = Base::PlaceSite("Small Shack", m[0]->getPosition() + Ogre::Vector3(400, 0, 400), rep);
+        std::string rep, tname; float tdist = 0;
+        void* mine = Base::PlayerTown(m[0]->getPosition(), &tdist, &tname);
+        Log("base: player's nearest own town: " + (mine ? tname + " " + Num((long)tdist) + " away" : std::string("none")));
+        Ogre::Vector3 where = m[0]->getPosition() + Ogre::Vector3(400, 0, 400);
+        g_site = Base::PlaceSite("Small Shack", where, rep, (mine && tdist < 6000.0f) ? mine : NULL);
+        rep += (mine && tdist < 6000.0f) ? " (in " + tname + ")" : " (no town)";
         Log("base: " + rep + (g_site ? ", progress " + Num((long)(100 * Base::Progress(g_site))) + "%" : std::string()));
         if (!g_site) { Finish(); break; }
-        for (int i = 0; i < k && i < 2; ++i) Base::OrderBuild(m[i], g_site);
+        for (int i = 0; i < k && i < 3; ++i) Base::OrderBuild(m[i], g_site, true, i);
         g_siteOrders = 0;
         Go(ST_BASE_CHECK);
         break;
@@ -729,8 +735,10 @@ void Frame()
         {
             // Alternate: deliver materials, then build.
             Character* m[16]; const int k = Members(m, 16);
-            for (int i = 0; i < k && i < 2; ++i) Base::OrderBuild(m[i], g_site, (g_siteOrders % 2) == 0);
-            DebugLog("SELFTEST base: progress " + Num((long)(100 * Base::Progress(g_site))) + "% materials " + Num((long)(100 * Base::Materials(g_site))) + "%");
+            for (int i = 0; i < k && i < 3; ++i) Base::OrderBuild(m[i], g_site, (g_siteOrders % 2) == 0, i);
+            std::string d;
+            for (int i = 0; i < k && i < 3; ++i) d += " " + m[i]->getName() + "@" + Num((long)m[i]->getPosition().distance(Base::Position(g_site)));
+            DebugLog("SELFTEST base: progress " + Num((long)(100 * Base::Progress(g_site))) + "% materials " + Num((long)(100 * Base::Materials(g_site))) + "%," + d);
             ++g_siteOrders;
         }
         if (Base::Complete(g_site) || InStage() > 70000)
@@ -739,8 +747,8 @@ void Frame()
                 + Num((long)(100 * Base::Materials(g_site))) + "%"
                 + (Base::Complete(g_site) ? ", COMPLETE" : ""));
             Character* m[16]; const int k = Members(m, 16);
-            for (int i = 0; i < k && i < 2; ++i)
-                DebugLog("SELFTEST base: " + m[i]->getName() + " is " + Num((long)m[i]->getPosition().distance(m[0]->getPosition() + Ogre::Vector3(400, 0, 400))) + " from the site");
+            for (int i = 0; i < k && i < 3; ++i)
+                DebugLog("SELFTEST base: variant " + Num(i) + " " + m[i]->getName() + " is " + Num((long)m[i]->getPosition().distance(Base::Position(g_site))) + " from the site");
             Result(Base::Progress(g_site) > 0.0f || Base::Complete(g_site), "base: building made progress");
             Finish();
         }

@@ -1,4 +1,4 @@
-// Base.cpp - see Base.h. Must not include Platoon.h (BuildingDesignation clash).
+﻿// Base.cpp - see Base.h. Must not include Platoon.h (BuildingDesignation clash).
 
 #define BOOST_ALL_NO_LIB
 #define BOOST_ERROR_CODE_HEADER_ONLY
@@ -12,8 +12,13 @@
 #include <kenshi/GameDataManager.h>
 #include <kenshi/RootObjectFactory.h>
 #include <kenshi/Building/Building.h>
+#include <kenshi/Town.h>
+#include <kenshi/SharedKing.h>
 #include <kenshi/PlayerInterface.h>
 #include <kenshi/Character.h>
+#include <kenshi/Item.h>
+#include <kenshi/Inventory.h>
+#include <kenshi/util/hand.h>
 #include <ogre/OgreQuaternion.h>
 #include <cstdio>
 
@@ -60,13 +65,28 @@ std::string ListBlueprints(const char* filter, int max)
     return out + b;
 }
 
-void* PlaceSite(const char* name, const Ogre::Vector3& pos, std::string& report)
+void* PlayerTown(const Ogre::Vector3& pos, float* dist, std::string* name)
+{
+    if (!shou || !shou->townList || !ou || !ou->player) return NULL;
+    const TownType types[] = { TOWN_NULL, TOWN_OUTPOST, TOWN_TOWN, TOWN_VILLAGE };
+    for (int i = 0; i < 4; ++i)
+    {
+        Town* t = shou->townList->getNearestTown(pos, ou->player->getFaction(), NULL, NULL, types[i]);
+        if (!t) continue;
+        if (dist) *dist = t->getPosition().distance(pos);
+        if (name) *name = t->getName();
+        return t;
+    }
+    return NULL;
+}
+
+void* PlaceSite(const char* name, const Ogre::Vector3& pos, std::string& report, void* town)
 {
     GameData* gd = Find(name);
     if (!gd) { report = std::string("no blueprint named like '") + name + "'"; return NULL; }
     if (!ou || !ou->theFactory || !ou->player) { report = "no factory"; return NULL; }
-    Building* b = ou->theFactory->createBuilding(gd, pos, NULL, ou->player->getFaction(), Ogre::Quaternion::IDENTITY,
-                                                 NULL, NULL, NULL, NULL, NULL, false, false, false, 0, false);
+    Building* b = ou->theFactory->createBuilding(gd, pos, static_cast<TownBase*>(town), ou->player->getFaction(), Ogre::Quaternion::IDENTITY,
+                                                 ou->player /* registers it as a player building */, NULL, NULL, NULL, NULL, false, false, false, 0, false);
     report = std::string("createBuilding(") + gd->name + ") " + (b ? "made a site" : "returned NULL");
     return b;
 }
@@ -85,6 +105,24 @@ bool Complete(void* site)
     return st && st->isComplete;
 }
 
+int GiveItem(Character* c, const char* name, int n)
+{
+    if (!c || !ou || !ou->theFactory) return 0;
+    GameData* gd = ou->gamedata.getDataByName(name, ITEM);
+    if (!gd) return -1;
+    int given = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        Item* it = ou->theFactory->createItem(gd, hand(), NULL, NULL, -1, NULL);
+        if (!it) break;
+        if (!c->giveItem(it, true, false)) break;
+        ++given;
+    }
+    return given;
+}
+
+Ogre::Vector3 Position(void* site) { Building* b = static_cast<Building*>(site); return b ? b->getPosition() : Ogre::Vector3(0, 0, 0); }
+
 float Materials(void* site)
 {
     Building* b = static_cast<Building*>(site);
@@ -92,10 +130,14 @@ float Materials(void* site)
     return st ? st->getConstructionMaterialProgress() : -1.0f;
 }
 
-void OrderBuild(Character* c, void* site, bool materials)
+void OrderBuild(Character* c, void* site, bool materials, int variant)
 {
     Building* b = static_cast<Building*>(site);
     if (!c || !b) return;
-    c->addOrder(b, materials ? ADD_MATERIALS_TO_BUILDING : BUILD, b, false, true, b->getPosition());
+    const TaskType t = materials ? ADD_MATERIALS_TO_BUILDING : BUILD;
+    // Which slot the engine wants the building in is still being probed.
+    if (variant == 1)      c->addOrder(NULL, t, b, false, true, b->getPosition());
+    else if (variant == 2) c->addOrder(b, t, NULL, false, true, b->getPosition());
+    else                   c->addOrder(b, t, b, false, true, b->getPosition());
 }
 }
