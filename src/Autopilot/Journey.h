@@ -37,6 +37,7 @@ namespace Journey
 
     // The town the squad is resting in right now, or NULL.
     void* RestingIn();
+    bool  Travelling();                // on the road to a destination
     // Keep resting a while longer (trading, recruiting).
     void  ExtendRest(unsigned ms);
 

@@ -270,6 +270,7 @@ std::string Status()
     }
 }
 
+bool Travelling() { return Enabled() && g_phase == PH_TRAVEL; }
 void* RestingIn() { return (g_phase == PH_REST && Enabled()) ? g_lastVisited : NULL; }
 void  ExtendRest(unsigned ms)
 {

@@ -9,6 +9,7 @@
 #include "Director.h"
 #include "Conquest.h"
 #include "Captivity.h"
+#include "Training.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -79,7 +80,9 @@ namespace
         const std::string shot = Director::Shot();
         const std::string chains = Captivity::Status();
         const std::string war = !chains.empty() ? chains : Conquest::Status();
-        return Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot);
+        const std::string tr = Training::Status();
+        return Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot)
+               + (tr.empty() ? std::string() : "\n" + tr);
     }
 
     struct SliderBinding
@@ -157,6 +160,14 @@ namespace
                     + (Activities::On((Activities::Id)i) ? ": ON" : ": off"));
     }
 
+    MyGUI::Button* g_targetsButton = NULL;
+    void OnCycleTargets(MyGUI::WidgetPtr)
+    {
+        Hunt::CycleMode();
+        if (g_targetsButton) g_targetsButton->setCaption(Hunt::ModeName(Hunt::Mode()));
+        DebugLog(std::string("hunt: targets now ") + Hunt::ModeName(Hunt::Mode()));
+    }
+
     void OnToggleActivity(MyGUI::WidgetPtr sender)
     {
         const std::string& s = sender->getUserString("activity");
@@ -226,6 +237,9 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captivity::Busy());
             Conquest::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captives::Busy() || Captivity::Busy());
             Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy() || Conquest::Busy() || Captivity::Busy());
+            // Training only fills idle time: not while walking somewhere either.
+            Training::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy()
+                                    || Conquest::Busy() || Captivity::Busy() || Journey::Travelling());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Chronicle::Tick(thisptr);
             {
@@ -374,7 +388,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
 
     step = "activities window";
     {
-        const int n = Activities::COUNT;
+        const int n = Activities::COUNT + 1;      // last row: who to pick fights with
         MyGUI::Window* aw = gui->createWidgetReal<MyGUI::Window>(
             SKIN_WINDOW, 0.29f, 0.14f, 0.13f, 0.06f + 0.045f * n,
             MyGUI::Align::Default, "Window", "AutopilotActivitiesWindow");
@@ -382,6 +396,14 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         MyGUI::Widget* ac = aw->getClientWidget();
         for (int i = 0; i < n; ++i)
         {
+            if (i == Activities::COUNT)
+            {
+                g_targetsButton = ac->createWidgetReal<MyGUI::Button>(
+                    SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
+                g_targetsButton->setCaption(Hunt::ModeName(Hunt::Mode()));
+                g_targetsButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleTargets);
+                continue;
+            }
             MyGUI::Button* b = ac->createWidgetReal<MyGUI::Button>(
                 SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
             char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);

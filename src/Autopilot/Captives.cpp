@@ -257,8 +257,9 @@ void Tick(ActivePlatoon* squad, bool busy)
     {
         Character* c = around[i];
         if (!c || c->isPlayerCharacter() || c->isDead() || !c->isDown() || c->isBeingCarried()) continue;
-        if (g_skip.count(c) || !World::HostileToPlayer(c)) continue;
         const int b = Bounty(c);
+        // Bounty hunting knocks out people who aren't at war with us too.
+        if (g_skip.count(c) || (!World::HostileToPlayer(c) && b <= 0)) continue;
         const float d = c->getPosition().distance(centre);
         if (b > pickB || (b == pickB && d < pickD)) { pick = c; pickB = b; pickD = d; }
     }

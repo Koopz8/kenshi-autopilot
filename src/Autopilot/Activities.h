@@ -21,6 +21,7 @@ namespace Activities
         CAMERA,      // the camera follows whoever is doing something interesting (Director)
         CONQUEST,    // march on hostile towns the squad can beat and take them (Conquest)
         ESCAPE,      // if enslaved: get stronger, break free, rally other prisoners (Captivity)
+        TRAINING,    // hit training dummies when there's nothing else on (Training)
         COUNT
     };
 

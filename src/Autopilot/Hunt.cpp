@@ -11,6 +11,7 @@
 #include <kenshi/Platoon.h>
 #include <kenshi/RootObject.h>
 #include <kenshi/MedicalSystem.h>
+#include <kenshi/CharStats.h>
 #include <ogre/OgreVector3.h>
 
 #include <set>
@@ -56,9 +57,46 @@ namespace
         return n;
     }
 
+    Targets g_mode = T_ANY;
+    int g_standing = 0;
+
+    float Skill(Character* c)
+    {
+        CharStats* s = c ? c->getStats() : NULL;
+        return s ? s->getOverallSkillLevel_0_100() : 10.0f;
+    }
+
+    // Big factions with towns and police: their troops are the "patrols".
+    bool StateFaction(Faction* f) { return f && (World::IsLawFaction(f) || World::LawOf(f) != NULL); }
+
     bool Fightable(Character* c)
     {
-        return c && !c->isDead() && !c->isDown() && !c->isPlayerCharacter() && World::HostileToPlayer(c);
+        if (!c || c->isDead() || c->isDown() || c->isPlayerCharacter() || c->isBeingCarried()) return false;
+        Faction* f = c->getFaction();
+        if (g_mode == T_BOUNTIES)
+            // Bounty hunting is fair game even on people who aren't at war with
+            // us, but never the police themselves.
+            return c->crimes.getTotalBounty() > 0 && !World::IsLawFaction(f) && !c->isAnimal();
+        if (!World::HostileToPlayer(c)) return false;
+        if (g_mode == T_BANDITS) return !StateFaction(f) && !c->isAnimal();
+        if (g_mode == T_PATROLS) return StateFaction(f);
+        return true;
+    }
+}
+
+Targets Mode() { return g_mode; }
+void SetMode(Targets t) { if (t >= 0 && t < T_COUNT) g_mode = t; }
+void CycleMode() { g_mode = (Targets)((g_mode + 1) % T_COUNT); }
+const char* ModeName(Targets t)
+{
+    switch (t)
+    {
+    case T_ANY:      return "Fight: any enemy";
+    case T_BANDITS:  return "Fight: bandits";
+    case T_PATROLS:  return "Fight: patrols";
+    case T_BOUNTIES: return "Fight: bounties";
+    case T_FAIR:     return "Fight: fair (train)";
+    default:         return "?";
     }
 }
 
@@ -97,7 +135,8 @@ int UnitTests()
 Character* FindTarget(ActivePlatoon* squad, int* gang, float* dist)
 {
     Character* mine[32]; float blood; Ogre::Vector3 centre;
-    if (!Standing(squad, mine, 32, blood, centre)) return NULL;
+    g_standing = Standing(squad, mine, 32, blood, centre);
+    if (!g_standing) return NULL;
     Character* near_[128];
     const int n = World::CharactersNear(centre, RADIUS, near_, 128);
     Character* best = NULL; float bestD = 1e9f; int bestGang = 0;
@@ -106,9 +145,20 @@ Character* FindTarget(ActivePlatoon* squad, int* gang, float* dist)
         if (!Fightable(near_[i])) continue;
         const float d = near_[i]->getPosition().distance(centre);
         if (d >= bestD) continue;
-        int g = 0;
+        int g = 0; float their = 0;
         for (int k = 0; k < n; ++k)
-            if (Fightable(near_[k]) && near_[k]->getPosition().distance(near_[i]->getPosition()) <= GANG) ++g;
+            if (Fightable(near_[k]) && near_[k]->getPosition().distance(near_[i]->getPosition()) <= GANG)
+            { ++g; their += Skill(near_[k]); }
+        if (g_mode == T_FAIR)
+        {
+            // Fights you can just about win train fastest: their best fighter
+            // between 0.8x and 2x our average, and not so many of them.
+            float ours = 0;
+            for (int k = 0; k < g_standing && k < 32; ++k) ours += Skill(mine[k]);
+            ours = g_standing ? ours / g_standing : 10.0f;
+            const float s = Skill(near_[i]);
+            if (s < 0.8f * ours || s > 2.0f * ours) continue;
+        }
         best = near_[i]; bestD = d; bestGang = g;
     }
     if (gang) *gang = bestGang;

@@ -7,6 +7,7 @@
 #pragma once
 
 class ActivePlatoon;
+class RootObject;
 class Character;
 
 #include <string>
@@ -33,6 +34,11 @@ namespace Towns
     bool Shop(void* id, Ogre::Vector3& pos, std::string& name);
     // That shop's stock (NULL if none). Opaque Inventory*.
     void* ShopStock(void* id, std::string* diag = NULL);
+
+    // Training dummies (any building whose name has "dummy") within radius.
+    // Writes RootObject pointers. Names go to names[] if given.
+    int   Dummies(const Ogre::Vector3& pos, float radius, RootObject** out, std::string* names, int max);
+    void  OrderDummy(Character* c, RootObject* dummy);
 
     // --- conquest ---
     // Standing people of the town's own faction within radius of it.

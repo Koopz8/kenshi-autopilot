@@ -22,6 +22,13 @@ namespace Hunt
     void Tick(ActivePlatoon* squad, bool busy);
     bool Busy();
 
+    // Who the squad picks fights with. Cycled from the Activities window.
+    enum Targets { T_ANY, T_BANDITS, T_PATROLS, T_BOUNTIES, T_FAIR, T_COUNT };
+    Targets     Mode();
+    void        SetMode(Targets t);
+    void        CycleMode();
+    const char* ModeName(Targets t);   // button text, e.g. "Bandits only"
+
     // For the self-test.
     int  UnitTests();                                  // returns failures
     Character* FindTarget(ActivePlatoon* squad, int* gang, float* dist);

@@ -1,6 +1,7 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Training.h"
 #include "Captivity.h"
 #include "Conquest.h"
 #include "Director.h"
@@ -372,6 +373,24 @@ void Frame()
             const std::string r = Chronicle::Recent(1);
             Result(Chronicle::Count(Chronicle::OTHER) == before + 1 && r.find("Day ") == 0 && r.find("Self-test") != std::string::npos,
                    "chronicle records with an in-game date: " + r.substr(0, r.find('\n')));
+        }
+        {
+            const float sk = Training::SquadSkill(Squad());
+            std::string rep;
+            const int sent = Training::TrainAtDummies(Squad(), &rep);
+            Log("training: squad skill " + Num((long)(sk * 10)) + "/10, " + rep + ", " + Num(sent) + " sent to train");
+            Result(sk > 0.0f, "training: squad skill reads above zero");
+            int bad = 0;
+            for (int t = 0; t < Hunt::T_COUNT; ++t)
+            {
+                Hunt::SetMode((Hunt::Targets)t);
+                int gang = 0; float dist = 0;
+                Character* tg = Hunt::FindTarget(Squad(), &gang, &dist);
+                Log(std::string("fight targets ") + Hunt::ModeName((Hunt::Targets)t) + ": " + (tg ? tg->getName() + " (" + Num(gang) + ")" : std::string("nobody")));
+                if (std::string(Hunt::ModeName((Hunt::Targets)t)) == "?") ++bad;
+            }
+            Hunt::SetMode(Hunt::T_ANY);
+            Result(bad == 0, "fight target modes all named and searchable");
         }
         Go(ST_BRAIN_KO);
         break;

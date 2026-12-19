@@ -125,6 +125,33 @@ int List(Info* out, int max)
     return n;
 }
 
+int Dummies(const Ogre::Vector3& pos, float radius, RootObject** out, std::string* names, int max)
+{
+    if (!ou) return 0;
+    lektor<RootObject*> found;
+    ou->getObjectsWithinSphere(found, pos, radius, BUILDING, 400, NULL);
+    int n = 0;
+    for (uint32_t i = 0; i < found.size() && n < max; ++i)
+    {
+        RootObject* o = found[i];
+        if (!o || o->getDataType() != BUILDING) continue;
+        std::string nm = o->getName();
+        std::string low = nm;
+        for (size_t k = 0; k < low.size(); ++k) low[k] = (char)tolower((unsigned char)low[k]);
+        if (low.find("dummy") == std::string::npos) continue;
+        if (names) names[n] = nm;
+        out[n++] = o;
+    }
+    return n;
+}
+
+void OrderDummy(Character* c, RootObject* dummy)
+{
+    if (!c || !dummy || dummy->getDataType() != BUILDING) return;
+    Building* b = static_cast<Building*>(dummy);
+    c->addOrder(b, USE_TRAINING_DUMMY, b, false, true, b->getPosition());
+}
+
 int Defenders(void* id, float radius, Character** out, int max)
 {
     TownBase* t = Find(id);
