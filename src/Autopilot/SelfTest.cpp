@@ -12,6 +12,7 @@
 #include "World.h"
 #include "Squads.h"
 #include "Captives.h"
+#include "Base.h"
 #include "Towns.h"
 #include "Money.h"
 
@@ -68,6 +69,8 @@ namespace
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_SQUAD,          // (survey only) split one member into a new squad
         ST_SQUAD_CHECK,
+        ST_BASE,           // (survey only) research: place a camp site and try to build it
+        ST_BASE_CHECK,
         ST_DONE
     };
 
@@ -139,6 +142,7 @@ namespace
     ActivePlatoon* g_splitOld = NULL; ActivePlatoon* g_splitNew = NULL;
     Character* g_splitWho = NULL; int g_splitOldSize = 0; float g_splitStartGap = 0;
     Character* g_capCarrier = NULL;
+    void* g_site = NULL; int g_siteOrders = 0;
     Character* g_huntTarget = NULL;
     float      g_huntStart = 0.0f;
     float AvgDist(Character* t)
@@ -663,10 +667,10 @@ void Frame()
     {
         ActivePlatoon* old = Squad();
         Character* m[16]; const int k = Members(m, 16);
-        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Finish(); break; }
+        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Go(ST_BASE); break; }
         g_splitOld = old; g_splitWho = m[k - 1]; g_splitOldSize = old->getSquadSize();
         g_splitNew = Squads::Split(old, 1);
-        if (!g_splitNew) { Result(false, "squad: split refused"); Finish(); break; }
+        if (!g_splitNew) { Result(false, "squad: split refused"); Go(ST_BASE); break; }
         // Walk the lead away so the escort has something to follow.
         Character* rest[16]; const int r = Members(rest, 16);
         for (int i = 0; i < r; ++i) rest[i]->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true, rest[i]->getPosition() + Ogre::Vector3(600, 0, 0));
@@ -686,6 +690,58 @@ void Frame()
             Character* rest[16]; const int r = Members(rest, 16);
             const float gap = r ? g_splitWho->getPosition().distance(rest[0]->getPosition()) : 0.0f;
             Result(gap < g_splitStartGap - 100.0f, "squad: escort followed, gap " + Num((long)g_splitStartGap) + " -> " + Num((long)gap));
+            Go(ST_BASE);
+        }
+        break;
+
+    case ST_BASE:
+    {
+        const char* filters[] = { "camp", "fire", "bed", "storage", "shack", "wall" };
+        for (int f = 0; f < 6; ++f) DebugLog(std::string("SELFTEST blueprints '") + filters[f] + "':\n" + Base::ListBlueprints(filters[f], 12));
+        Character* m[16]; const int k = Members(m, 16);
+        if (!k) { Finish(); break; }
+        {
+            // Buy building materials from the nearest shop, if there is one.
+            Towns::Info towns[256]; const int tn = Towns::List(towns, 256);
+            int bi = -1; float bd = 4000.0f;
+            for (int i = 0; i < tn; ++i) { const float d = towns[i].pos.distance(m[0]->getPosition()); if (d < bd) { bd = d; bi = i; } }
+            void* stock = bi >= 0 ? Towns::ShopStock(towns[bi].id) : NULL;
+            for (int i = 0; i < k && i < 2 && stock; ++i)
+            {
+                int spent = 0;
+                const int got = Trade::BuyNamed(m[i], stock, "building materials", 8, 5000, &spent);
+                Log("base: " + m[i]->getName() + " bought " + Num(got) + " building materials for " + Num(spent));
+            }
+            if (!stock) Log("base: no shop nearby for building materials");
+        }
+        std::string rep;
+        g_site = Base::PlaceSite("Small Shack", m[0]->getPosition() + Ogre::Vector3(400, 0, 400), rep);
+        Log("base: " + rep + (g_site ? ", progress " + Num((long)(100 * Base::Progress(g_site))) + "%" : std::string()));
+        if (!g_site) { Finish(); break; }
+        for (int i = 0; i < k && i < 2; ++i) Base::OrderBuild(m[i], g_site);
+        g_siteOrders = 0;
+        Go(ST_BASE_CHECK);
+        break;
+    }
+
+    case ST_BASE_CHECK:
+        if (InStage() > (DWORD)(10000 * (g_siteOrders + 1)) && g_siteOrders < 6)
+        {
+            // Alternate: deliver materials, then build.
+            Character* m[16]; const int k = Members(m, 16);
+            for (int i = 0; i < k && i < 2; ++i) Base::OrderBuild(m[i], g_site, (g_siteOrders % 2) == 0);
+            DebugLog("SELFTEST base: progress " + Num((long)(100 * Base::Progress(g_site))) + "% materials " + Num((long)(100 * Base::Materials(g_site))) + "%");
+            ++g_siteOrders;
+        }
+        if (Base::Complete(g_site) || InStage() > 70000)
+        {
+            Log("base: after " + Num((long)(InStage() / 1000)) + "s progress " + Num((long)(100 * Base::Progress(g_site))) + "%, materials "
+                + Num((long)(100 * Base::Materials(g_site))) + "%"
+                + (Base::Complete(g_site) ? ", COMPLETE" : ""));
+            Character* m[16]; const int k = Members(m, 16);
+            for (int i = 0; i < k && i < 2; ++i)
+                DebugLog("SELFTEST base: " + m[i]->getName() + " is " + Num((long)m[i]->getPosition().distance(m[0]->getPosition() + Ogre::Vector3(400, 0, 400))) + " from the site");
+            Result(Base::Progress(g_site) > 0.0f || Base::Complete(g_site), "base: building made progress");
             Finish();
         }
         break;

@@ -27,4 +27,6 @@ namespace Trade
     // Returns cats spent; *bought gets the item count; report gets a summary.
     int  Restock(ActivePlatoon* squad, Character* buyer, void* stock, int budget, int* bought, std::string& report);
     int  StockCount(void* stock, int* food, int* aid);
+    // Buy up to `count` units of items whose name contains `name`. Returns units bought.
+    int  BuyNamed(Character* buyer, void* stock, const char* name, int count, int budget, int* spent);
 }

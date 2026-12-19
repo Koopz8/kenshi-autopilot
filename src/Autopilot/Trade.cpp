@@ -201,6 +201,39 @@ int Restock(ActivePlatoon* squad, Character* buyer, void* stock, int budget, int
     return spent;
 }
 
+int BuyNamed(Character* buyer, void* stock, const char* name, int count, int budget, int* spentOut)
+{
+    Inventory* shop = static_cast<Inventory*>(stock);
+    Inventory* bag = buyer ? buyer->getInventory() : NULL;
+    int n = 0, spent = 0;
+    if (spentOut) *spentOut = 0;
+    if (!shop || !bag || !name) return 0;
+    std::string want = name;
+    for (size_t i = 0; i < want.size(); ++i) want[i] = (char)tolower((unsigned char)want[i]);
+    while (n < count)
+    {
+        Item* pick = NULL;
+        const lektor<Item*>& all = shop->getAllItems();
+        for (uint32_t i = 0; i < all.size() && !pick; ++i)
+        {
+            if (!all[i]) continue;
+            std::string nm = all[i]->getName();
+            for (size_t k = 0; k < nm.size(); ++k) nm[k] = (char)tolower((unsigned char)nm[k]);
+            if (nm.find(want) != std::string::npos) pick = all[i];
+        }
+        if (!pick) break;
+        const int q = pick->quantity > 0 ? pick->quantity : 1;
+        const int price = pick->getValueAll(true) / q > 0 ? pick->getValueAll(true) / q : 1;
+        if (spent + price > budget || !Money::Take(price)) break;
+        Item* got = shop->removeItemDontDestroy_returnsItem(pick, 1, true);
+        if (!got) { Money::Add(price); break; }
+        bag->addItem(got, 1, true, false);
+        spent += price; ++n;
+    }
+    if (spentOut) *spentOut = spent;
+    return n;
+}
+
 bool Busy() { return g_seller != NULL; }
 
 void Tick(ActivePlatoon* squad, bool busy)
