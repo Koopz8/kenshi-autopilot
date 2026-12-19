@@ -15,6 +15,7 @@ namespace Activities
         LOOT,        // strip enemy bodies after a fight (Loot)
         RECRUIT,     // hire recruitable people nearby (Recruit)
         TRADE,       // sell loot at the shop when resting in town (Trade)
+        HUNT,        // pick fights the squad thinks it can win (Hunt)
         COUNT
     };
 

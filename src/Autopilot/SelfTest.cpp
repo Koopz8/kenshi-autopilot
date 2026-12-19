@@ -1,4 +1,4 @@
-// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
+﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
 #include "SelfTest.h"
@@ -8,6 +8,7 @@
 #include "Loot.h"
 #include "Recruit.h"
 #include "Trade.h"
+#include "Hunt.h"
 #include "Towns.h"
 #include "Money.h"
 
@@ -56,6 +57,8 @@ namespace
         ST_BRAIN_RETREAT_CHECK,
         ST_JOURNEY_WAIT,   // let the reflexes settle down
         ST_JOURNEY_CHECK,  // a destination is picked and the squad heads for it
+        ST_HUNT,           // attack the nearest hostile; the squad must close on it
+        ST_HUNT_CHECK,
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_DONE
     };
@@ -123,6 +126,16 @@ namespace
             out[n++] = c;
         }
         return n;
+    }
+
+    Character* g_huntTarget = NULL;
+    float      g_huntStart = 0.0f;
+    float AvgDist(Character* t)
+    {
+        Character* m[16]; const int k = Members(m, 16);
+        float sum = 0; int n = 0;
+        for (int i = 0; i < k; ++i) if (!m[i]->isDown() && !m[i]->isDead()) { sum += m[i]->getPosition().distance(t->getPosition()); ++n; }
+        return n ? sum / n : 0.0f;
     }
 
     // Compare the readable (post-marker) toggles against the posture.
@@ -246,7 +259,7 @@ void Frame()
             Character* m[16];
             const int n = Members(m, 16);
             Log("squad has " + Num(n) + " member(s) that can take orders");
-            if (g_surveyOnly) { Go(ST_RECRUIT); break; }
+            if (g_surveyOnly) { Go(ST_HUNT); break; }
             g_preset = 0;
             g_ticksAtEnable = g_ticks;
             Autopilot_SetEnabled(true);
@@ -321,6 +334,7 @@ void Frame()
         const int fails = Brain::UnitTests(report);
         DebugLog("SELFTEST brain unit cases:\n" + report);
         Result(fails == 0, "brain decisions on made-up squads: " + Num(fails) + " wrong");
+        Result(Hunt::UnitTests() == 0, "fight-picking odds on made-up groups: " + Num(Hunt::UnitTests()) + " wrong");
         Go(ST_BRAIN_KO);
         break;
     }
@@ -439,7 +453,7 @@ void Frame()
                 // A real fight is going on in the save; travel correctly waits,
                 // so there's nothing to measure. Not a failure.
                 Log("journey live check skipped: squad still busy after 90s (" + Brain::Thoughts() + ")");
-                Go(ST_RECRUIT);
+                Go(ST_HUNT);
                 break;
             }
             Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
@@ -467,10 +481,36 @@ void Frame()
                    "journey: squad closed " + Num((long)gained) + " units on it in 15s");
             DebugLog("SELFTEST status: " + Journey::Status() + " | " + Brain::Thoughts());
             Journey::SetEnabled(false);
-            Go(ST_RECRUIT);
+            Go(ST_HUNT);
         }
         break;
     }
+
+    case ST_HUNT:
+    {
+        int gang = 0; float dist = 0;
+        g_huntTarget = Hunt::FindTarget(Squad(), &gang, &dist);
+        if (!g_huntTarget) { Log("hunt live check skipped: no hostiles nearby"); Go(ST_RECRUIT); break; }
+        g_huntStart = AvgDist(g_huntTarget);
+        const int n = Hunt::Attack(Squad(), g_huntTarget);
+        Log("hunt: " + Num(n) + " member(s) sent at " + g_huntTarget->getName() + " (group of " + Num(gang)
+            + ", " + Num((long)g_huntStart) + " away)");
+        Go(ST_HUNT_CHECK);
+        break;
+    }
+
+    case ST_HUNT_CHECK:
+        if (InStage() > 10000)
+        {
+            const float now = g_huntTarget->isDead() || g_huntTarget->isDown() ? 0.0f : AvgDist(g_huntTarget);
+            Character* m[16]; const int k = Members(m, 16);
+            int fighting = 0;
+            for (int i = 0; i < k; ++i) if (m[i]->isInCombatMode(true, true)) ++fighting;
+            Result(g_huntStart - now > 20.0f || fighting > 0,
+                   "hunt: closed " + Num((long)(g_huntStart - now)) + " units, " + Num(fighting) + " in combat");
+            Go(ST_RECRUIT);
+        }
+        break;
 
     case ST_RECRUIT:
     {

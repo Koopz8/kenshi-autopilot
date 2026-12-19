@@ -12,6 +12,7 @@
 #include "Loot.h"
 #include "Recruit.h"
 #include "Trade.h"
+#include "Hunt.h"
 #include "Activities.h"
 
 #include <Debug.h>
@@ -193,7 +194,8 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Loot::Tick(thisptr, Brain::Busy());
             Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy());
             Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
-            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
+            Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy());
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();
