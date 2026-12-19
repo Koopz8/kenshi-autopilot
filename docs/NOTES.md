@@ -154,6 +154,15 @@ Press the buttons **in order** — they have dependencies:
 | **Q8 Recheck** | *Write weight*, plus a few seconds of sim | Re-reads both fields — reports HELD or CLOBBERED |
 | **Q5 Order unselected** | a squad of 3+ | Orders the *last* squad member while only the first is selected |
 
+`tools\dev.ps1 -Probe` presses all four buttons by itself on the test save and logs `PROBE DONE`.
+
+### Results (2026-12-19, 5-member save, Kenshi 1.0.65)
+
+- **Q9:** `addJob` puts the task in the character's `jobs` list and `addOrder` puts it in the `orders` queue. Both come out `TP_URGENT`, weight 1, so the entry point picks the queue, not the tier. `addGoal` with no subject adds nothing visible. Neither call touches the permajob list.
+- **Q8:** writing `weight = 999` and `priority = TP_OBEDIENCE` on a queued order **held** for 5 s of sim. The engine treats those fields as inputs, so editing a queued task is a usable lever.
+- **Q5:** the last squad member, explicitly unselected, walked about 55 units on `addOrder`. Selection is a UI filter, not a gate.
+- `REST` with no subject (no bed) **crashes** the game inside `OrdersReceiver::addOrder` (null read). Never issue it without a target.
+
 The `ActivePlatoon::periodicUpdate` hook runs on its own the whole time. You don't press anything for that one.
 
 Everything lands in **`RE_Kenshi_log.txt`**, in the Kenshi install directory.

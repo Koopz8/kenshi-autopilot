@@ -44,6 +44,7 @@ namespace
 
     Stage       g_stage = ST_OFF;
     std::string g_save;
+    bool        g_waitProbe = false;   // 2nd line "probe": let DoctrineProbe finish first
     DWORD       g_stageStart = 0;
     int         g_preset = 0;
     int         g_pass = 0, g_fail = 0;
@@ -150,6 +151,10 @@ void Init()
     std::getline(f, g_save);
     while (!g_save.empty() && (g_save[g_save.size()-1] == '\r' || g_save[g_save.size()-1] == ' '))
         g_save.erase(g_save.size()-1);
+    {
+        std::string opt;
+        if (std::getline(f, opt) && opt.find("probe") != std::string::npos) g_waitProbe = true;
+    }
     if (g_save.empty()) { ErrorLog("SELFTEST autopilot_selftest.txt is empty, need a save name"); return; }
     Log("armed, save '" + g_save + "'");
     Go(ST_WAIT_TITLE);
@@ -197,6 +202,14 @@ void Frame()
         break;
 
     case ST_SETTLE:
+        if (g_waitProbe)
+        {
+            if (GetDebugLog().find("PROBE DONE") != std::string::npos)
+            { Log("probe finished, starting doctrine checks"); g_waitProbe = false; Go(ST_SETTLE); }
+            else if (InStage() > 120000)
+            { Result(false, "DoctrineProbe never logged PROBE DONE"); g_waitProbe = false; Go(ST_SETTLE); }
+            break;
+        }
         if (InStage() > SETTLE_MS)
         {
             Character* m[16];

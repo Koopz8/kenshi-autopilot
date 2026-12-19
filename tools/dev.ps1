@@ -7,6 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\dev.ps1 -NoBuild   # reuse the last build
 #   powershell -ExecutionPolicy Bypass -File tools\dev.ps1 -Save gg   # test on another save
 #   powershell -ExecutionPolicy Bypass -File tools\dev.ps1 -Play      # install + launch, no self-test
+#   powershell -ExecutionPolicy Bypass -File tools\dev.ps1 -Probe     # also run DoctrineProbe's four questions
 #
 # Exit code 0 = every SELFTEST line passed.
 param(
@@ -15,9 +16,11 @@ param(
     [int]$TimeoutSec = 420,
     [switch]$NoBuild,
     [switch]$Play,
+    [switch]$Probe,
     [string[]]$Mods = @('Autopilot')      # add DoctrineProbe / SmokeTest when needed
 )
 $ErrorActionPreference = 'Stop'
+if ($Probe -and $Mods -notcontains 'DoctrineProbe') { $Mods += 'DoctrineProbe' }
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'scripts\common.ps1')
 $env:KA_NOPAUSE = '1'
@@ -46,7 +49,8 @@ Start-Sleep -Milliseconds 500
 # --- install + enable -----------------------------------------------------
 $cfg = Join-Path $kenshi 'data\mods.cfg'
 if (-not (Test-Path "$cfg.ka-backup")) { Copy-Item $cfg "$cfg.ka-backup" }
-$active = @(Get-Content $cfg | Where-Object { $_.Trim() })
+# Start from the player's own list each run, so test-only mods don't stick around.
+$active = @(Get-Content "$cfg.ka-backup" | Where-Object { $_.Trim() })
 foreach ($m in $Mods) {
     $src = Join-Path $root "mods\$m"
     if (-not (Test-Path "$src\$m.dll")) { throw "mods\$m\$m.dll missing - build first" }
@@ -60,7 +64,8 @@ Write-Host "mods.cfg: $($active -join ', ')"
 
 # --- arm the self-test ----------------------------------------------------
 $trigger = Join-Path $kenshi 'autopilot_selftest.txt'
-Remove-Item $trigger -ErrorAction SilentlyContinue
+$probeTrigger = Join-Path $kenshi 'doctrineprobe_autorun.txt'
+Remove-Item $trigger, $probeTrigger -ErrorAction SilentlyContinue
 if (-not $Play) {
     $saves = Join-Path $env:LOCALAPPDATA 'kenshi\save'
     if (-not (Test-Path (Join-Path $saves $Save))) {
@@ -68,7 +73,8 @@ if (-not $Play) {
         Copy-Item (Join-Path $saves $FromSave) (Join-Path $saves $Save) -Recurse
         Write-Host "copied save '$FromSave' -> '$Save' (the test never touches your real save)"
     }
-    Set-Content -Path $trigger -Value $Save -Encoding ASCII
+    Set-Content -Path $trigger -Value (@($Save) + @(if ($Probe) { 'probe' })) -Encoding ASCII
+    if ($Probe) { Set-Content -Path $probeTrigger -Value 'on' -Encoding ASCII }
 }
 
 # Kenshi's launcher is a plain MFC dialog, so its Play button can be pressed
@@ -134,23 +140,34 @@ $done = $false
 while (((Get-Date) - $started).TotalSeconds -lt $TimeoutSec) {
     Start-Sleep -Seconds 3
     if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'SELFTEST DONE' -Quiet)) { $done = $true; break }
+    if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Crash detected' -Quiet)) {
+        Write-Host "Kenshi crashed (RE_Kenshi caught it)" -ForegroundColor Red; Start-Sleep -Seconds 8; break
+    }
     if (((Get-Date) - $started).TotalSeconds -gt 30 -and -not (Get-Process kenshi_x64 -ErrorAction SilentlyContinue)) {
         Write-Host "Kenshi exited before the test finished (crash?)" -ForegroundColor Red; break
     }
 }
 Start-Sleep -Seconds 1
 Get-Process kenshi_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
-Remove-Item $trigger -ErrorAction SilentlyContinue
+Remove-Item $trigger, $probeTrigger -ErrorAction SilentlyContinue
 
 # --- report ---------------------------------------------------------------
 $stamp = $started.ToString('yyyyMMdd-HHmmss')
 if (Test-Path $log) { Copy-Item $log (Join-Path $out "RE_Kenshi_log-$stamp.txt") }
 $crash = Get-ChildItem (Join-Path $kenshi 'crashDump*'), (Join-Path $kenshi 'RE_Kenshi\crashDump*') -ErrorAction SilentlyContinue |
          Where-Object { $_.LastWriteTime -gt $started }
-if ($crash) { Write-Host "crash dump(s): $($crash.FullName -join ', ')" -ForegroundColor Red }
+if ($crash) {
+    Write-Host "crash dump(s): $($crash.FullName -join ', ')" -ForegroundColor Red
+    foreach ($z in $crash) {
+        $dir = Join-Path $out "crash-$stamp"
+        Copy-Item $z.FullName $out
+        if ($z.Extension -eq '.zip') { Expand-Archive $z.FullName $dir -Force }
+        Get-ChildItem $dir -Filter *.dmp -ErrorAction SilentlyContinue | ForEach-Object { & py (Join-Path $root 'tools\crashinfo.py') $_.FullName | Select-Object -First 4 }
+    }
+}
 
 if (-not (Test-Path $log)) { Write-Host "no RE_Kenshi_log.txt - RE_Kenshi didn't load" -ForegroundColor Red; exit 2 }
-$lines = Select-String -Path $log -Pattern 'SELFTEST|Autopilot|autopilot|doctrine|plugin|error' -CaseSensitive:$false | ForEach-Object { $_.Line }
+$lines = Select-String -Path $log -Pattern 'SELFTEST|Autopilot|autopilot|doctrine|plugin|error|probe|===|priority=|HELD|CLOBBERED|periodicUpdate: ' -CaseSensitive:$false | ForEach-Object { $_.Line }
 $lines | ForEach-Object {
     $c = if ($_ -match 'FAIL|error|could not') { 'Red' } elseif ($_ -match 'PASS') { 'Green' } else { 'Gray' }
     Write-Host $_ -ForegroundColor $c

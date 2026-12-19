@@ -21,6 +21,16 @@
 #include <kenshi/Character.h>
 #include <kenshi/Platoon.h>
 #include <kenshi/Tasker.h>
+#include <deque>
+
+// KenshiLib's AITaskSystem.h redefines taskPriority (already in Tasker.h), so
+// it can't be included next to it. Read the two OrdersReceiver fields we need
+// by their offsets from that header instead: ActionDeque orders @0x38 (vptr,
+// then std::deque<Tasker*> @+0x8) and lektor<Tasker*> jobs @0x70.
+static std::deque<Tasker*>* OrdersOf(OrdersReceiver* r)
+{ return r ? reinterpret_cast<std::deque<Tasker*>*>(reinterpret_cast<char*>(r) + 0x38 + 0x8) : NULL; }
+static lektor<Tasker*>* JobsOf(OrdersReceiver* r)
+{ return r ? reinterpret_cast<lektor<Tasker*>*>(reinterpret_cast<char*>(r) + 0x70) : NULL; }
 #include <kenshi/Enums.h>
 
 #include <mygui/MyGUI_Gui.h>
@@ -71,6 +81,28 @@ static void DumpJobs(Character* c, const std::string& tag)
     if (!c) { ErrorLog("probe: no character for " + tag); return; }
 
     std::ostringstream out;
+    OrdersReceiver* r = c->getOrdersReciever();
+    if (r)
+    {
+        std::deque<Tasker*>& orders = *OrdersOf(r);
+        lektor<Tasker*>& jobs = *JobsOf(r);
+        out << "[" << tag << "] orders=" << orders.size() << " jobs=" << jobs.size();
+        for (size_t i = 0; i < orders.size(); ++i)
+        {
+            const Tasker* t = orders[i];
+            if (!t) continue;
+            out << "\n   order " << i << "  task=" << (int)t->key()
+                << "  priority=" << PriorityName(t->priority) << "  weight=" << t->weight;
+        }
+        for (uint32_t i = 0; i < jobs.size(); ++i)
+        {
+            const Tasker* t = jobs[i];
+            if (!t) continue;
+            out << "\n   job " << i << "  task=" << (int)t->key()
+                << "  priority=" << PriorityName(t->priority) << "  weight=" << t->weight;
+        }
+        out << "\n  ";
+    }
     out << "[" << tag << "] permajobs=" << c->getPermajobCount();
     for (int slot = 0; slot < c->getPermajobCount(); ++slot)
     {
@@ -104,17 +136,22 @@ void Probe_IssueThree(MyGUI::WidgetPtr)
     c->clearPermajobs();
     DumpJobs(c, "baseline after clearPermajobs");
 
-    // addGoal â€” AI-level goal, no location
-    c->addGoal(REST, NULL);
-    DumpJobs(c, "after addGoal(REST)");
+    // MOVE_CUS_ORDERED to a spot nearby, not REST: REST with no subject (no
+    // bed) crashes the engine inside OrdersReceiver::addOrder (null read at
+    // +0x4, seen 2026-12-19). A move needs only a location.
+    const Ogre::Vector3 spot = c->getPosition() + Ogre::Vector3(10.0f, 0.0f, 10.0f);
+
+    // addGoal - AI-level goal, no location
+    c->addGoal(MOVE_CUS_ORDERED, NULL);
+    DumpJobs(c, "after addGoal(MOVE_CUS_ORDERED)");
 
     c->clearPermajobs();
-    c->addJob(REST, NULL, false, false, c->getPosition());
-    DumpJobs(c, "after addJob(REST)");
+    c->addJob(MOVE_CUS_ORDERED, NULL, false, false, spot);
+    DumpJobs(c, "after addJob(MOVE_CUS_ORDERED)");
 
     c->clearPermajobs();
-    c->addOrder(NULL, REST, NULL, false, true, c->getPosition());
-    DumpJobs(c, "after addOrder(REST)");
+    c->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true, spot);
+    DumpJobs(c, "after addOrder(MOVE_CUS_ORDERED)");
 
     DebugLog("Compare the three priority values above. If addOrder yields "
              "TP_OBEDIENCE and the others do not, Q9 is answered: the tier is "
@@ -124,16 +161,21 @@ void Probe_IssueThree(MyGUI::WidgetPtr)
 void Probe_WriteWeight(MyGUI::WidgetPtr)
 {
     Character* c = SquadMember(0);
-    if (!c || c->getPermajobCount() == 0)
+    OrdersReceiver* r = c ? c->getOrdersReciever() : NULL;
+    // addOrder lands in the orders deque, not the permajob list, so poke that
+    // first; fall back to a permajob slot.
+    // A short move finishes within a second, so queue a long one to poke.
+    if (c && r && OrdersOf(r)->empty())
+        c->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true,
+                    c->getPosition() + Ogre::Vector3(300.0f, 0.0f, 300.0f));
+    Tasker* t = NULL;
+    if (r && !OrdersOf(r)->empty()) t = OrdersOf(r)->front();
+    else if (c && c->getPermajobCount() > 0) t = const_cast<Tasker*>(c->getPermajobData(0));
+    if (!t)
     {
         ErrorLog("probe: run 'Issue three' first so there is a job to poke");
         return;
     }
-
-    // const_cast is the whole point of the experiment â€” we want to know whether
-    // the engine treats these fields as inputs or as scratch space.
-    Tasker* t = const_cast<Tasker*>(c->getPermajobData(0));
-    if (!t) return;
 
     DebugLog("=== Q8: writing weight/priority directly ===");
     DebugLog("before: weight=" + Str(t->weight)
@@ -153,6 +195,17 @@ void Probe_WriteWeight(MyGUI::WidgetPtr)
 void Probe_Recheck(MyGUI::WidgetPtr)
 {
     if (!g_watched) { ErrorLog("probe: nothing written yet"); return; }
+    {
+        // The Tasker may have been finished and freed; only read it if it is
+        // still queued on the character we wrote to.
+        Character* c = SquadMember(0);
+        OrdersReceiver* r = c ? c->getOrdersReciever() : NULL;
+        bool queued = false;
+        if (r) for (size_t i = 0; i < OrdersOf(r)->size(); ++i) if ((*OrdersOf(r))[i] == g_watched) queued = true;
+        if (r) for (uint32_t i = 0; i < JobsOf(r)->size(); ++i) if ((*JobsOf(r))[i] == g_watched) queued = true;
+        for (int i = 0; c && i < c->getPermajobCount(); ++i) if (c->getPermajobData(i) == g_watched) queued = true;
+        if (!queued) { DebugLog("=== Q8 RESULT === the order finished before the recheck, no answer"); g_watched = NULL; return; }
+    }
 
     const bool weightHeld   = (g_watched->weight   == g_writtenWeight);
     const bool priorityHeld = (g_watched->priority == g_writtenPriority);
@@ -187,9 +240,10 @@ void Probe_OrderUnselected(MyGUI::WidgetPtr)
     DebugLog("getSelectedObjects(selectedOnly=false) -> " + Str(all.size())
            + " ; (selectedOnly=true) -> " + Str(selectedOnly.size()));
 
-    // Pick the LAST member and order it without touching selection at all.
+    // Pick the LAST member, make sure it is NOT selected, then order it.
     Character* victim = SquadMember(squad->getSquadSize() - 1);
     if (!victim) { ErrorLog("probe: could not resolve last member"); return; }
+    if (ou->player->isObjectSelected(victim)) ou->player->unselectPlayerCharacter(victim);
 
     DebugLog("target = " + victim->getName()
            + "  isPlayerCharacter=" + (victim->isPlayerCharacter() ? "yes" : "no")
@@ -245,6 +299,70 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
 }
 
 // ---------------------------------------------------------------------------
+// Autorun - presses the four buttons in order with no one at the keyboard.
+// On when <Kenshi>/doctrineprobe_autorun.txt exists (tools/dev.ps1 -Probe).
+// Starts once a player squad is loaded; ends with "PROBE DONE".
+// ---------------------------------------------------------------------------
+
+static bool  g_autorun = false;
+static int   g_autoStep = 0;
+static DWORD g_autoAt = 0;
+static Character*    g_q5Victim = NULL;
+static Ogre::Vector3 g_q5Start;
+
+static bool FileNextToExe(const char* name)
+{
+    char exe[MAX_PATH] = {0};
+    GetModuleFileNameA(NULL, exe, MAX_PATH);
+    std::string dir(exe);
+    for (int up = 0; up < 2; ++up)
+    {
+        const size_t slash = dir.find_last_of("\\/");
+        if (slash == std::string::npos) break;
+        dir.erase(slash);
+        if (GetFileAttributesA((dir + "\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    }
+    return GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES;
+}
+
+static void AutoFrame(float)
+{
+    if (!g_autorun || g_autoStep < 0) return;
+    const DWORD now = GetTickCount();
+    if (now < g_autoAt) return;
+
+    switch (g_autoStep)
+    {
+    case 0:   // wait for a loaded squad, then let the world settle
+        if (SquadMember(0)) { DebugLog("probe autorun: squad found, settling"); g_autoAt = now + 10000; g_autoStep = 1; }
+        break;
+    case 1: Probe_IssueThree(NULL);  g_autoAt = now + 1000; g_autoStep = 2; break;
+    case 2: Probe_WriteWeight(NULL); g_autoAt = now + 5000; g_autoStep = 3; break;
+    case 3: Probe_Recheck(NULL);     g_autoAt = now + 500;  g_autoStep = 4; break;
+    case 4:
+    {
+        ActivePlatoon* squad = PlayerSquad();
+        g_q5Victim = squad ? SquadMember(squad->getSquadSize() - 1) : NULL;
+        if (g_q5Victim) g_q5Start = g_q5Victim->getPosition();
+        Probe_OrderUnselected(NULL);
+        g_autoAt = now + 8000; g_autoStep = 5;
+        break;
+    }
+    case 5:
+        if (g_q5Victim)
+        {
+            const float moved = g_q5Victim->getPosition().distance(g_q5Start);
+            DebugLog("=== Q5 RESULT === unselected character moved " + Str(moved)
+                   + (moved > 5.0f ? " units -> it took the order: selection is a UI filter, not a gate"
+                                   : " units -> it did NOT move"));
+        }
+        DebugLog("PROBE DONE");
+        g_autoStep = -1;
+        break;
+    }
+}
+
+// ---------------------------------------------------------------------------
 
 TitleScreen* (*TitleScreen_orig)(TitleScreen*) = NULL;
 TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
@@ -273,6 +391,13 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         b->eventMouseButtonClick += MyGUI::newDelegate(buttons[i].cb);
     }
 
+    static bool subscribed = false;
+    if (g_autorun && !subscribed)
+    {
+        subscribed = true;
+        gui->eventFrameStart += MyGUI::newDelegate(AutoFrame);
+    }
+
     return ts;
 }
 
@@ -288,5 +413,6 @@ __declspec(dllexport) void startPlugin()
             periodicUpdate_hook, &periodicUpdate_orig))
         ErrorLog("DoctrineProbe: could not hook ActivePlatoon::periodicUpdate");
 
-    DebugLog("DoctrineProbe loaded.");
+    g_autorun = FileNextToExe("doctrineprobe_autorun.txt");
+    DebugLog(g_autorun ? "DoctrineProbe loaded (autorun on)." : "DoctrineProbe loaded.");
 }
