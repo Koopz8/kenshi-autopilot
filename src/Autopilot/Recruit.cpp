@@ -20,6 +20,10 @@
 #include <cstdio>
 #include <set>
 
+// Hired once means hired: seen 2026-12-19, a dog (Bonedog) kept reading as
+// recruitable after joining and was paid for again and again.
+static std::set<Character*> g_hired;
+
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
@@ -123,7 +127,7 @@ int Survey(ActivePlatoon* squad, Character** out, int max, std::string& report)
     for (int i = 0; i < n; ++i)
     {
         Character* c = nearby[i];
-        if (!c || c->isPlayerCharacter()) continue;
+        if (!c || c->isPlayerCharacter() || g_hired.count(c)) continue;
         ++others;
         if (IsRecruitable(c))
         {
@@ -140,10 +144,11 @@ int Survey(ActivePlatoon* squad, Character** out, int max, std::string& report)
 
 bool Hire(ActivePlatoon* squad, Character* who, int fee)
 {
-    if (!who || !ou || !ou->player) return false;
+    if (!who || !ou || !ou->player || g_hired.count(who)) return false;
     if (fee > 0 && ::Money::Get() < fee) return false;
     const std::string name = who->getName();
     if (!ou->player->recruit(who, false)) return false;
+    g_hired.insert(who);
     if (fee > 0) ::Money::Take(fee);
     Brain::Narrate(name + " joins the squad" + (fee > 0 ? " for " + Cats(fee) : std::string()));
     Chronicle::Record(Chronicle::RECRUIT, name + " joined the squad" + (fee > 0 ? " for " + Cats(fee) : std::string()));

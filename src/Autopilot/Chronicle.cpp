@@ -116,9 +116,9 @@ std::string Tally()
 {
     const int day = (int)(Hours() / 24.0) + 1;
     char b[256];
-    sprintf_s(b, sizeof(b), "Day %d\nFights won %d, lost %d\nRecruits %d, deaths %d\nCaptives %d, bounties %d, sold %d\nTowns found %d, cats earned %d",
+    sprintf_s(b, sizeof(b), "Day %d\nFights won %d, lost %d\nRecruits %d, deaths %d\nCaptives %d, bounties %d, sold %d\nTowns found %d, taken %d\ncats earned %d",
               day, g_count[FIGHT_WON], g_count[FIGHT_LOST], g_count[RECRUIT], g_count[DEATH], g_count[CAPTURE],
-              g_count[BOUNTY], g_count[SLAVE_SOLD], g_count[TOWN_FOUND], g_cats);
+              g_count[BOUNTY], g_count[SLAVE_SOLD], g_count[TOWN_FOUND], g_count[TOWN_TAKEN], g_cats);
     return b;
 }
 }

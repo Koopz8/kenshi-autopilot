@@ -75,6 +75,7 @@ namespace Brain
     // committed to a retreat, or an order issued in the last few seconds.
     // Journey waits while this is set.
     bool Busy();
+    bool Retreating();            // pulling out of a lost fight
 
     // Add a line to the narration box (Journey uses this too).
     void Narrate(const std::string& line);

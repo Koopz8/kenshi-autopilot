@@ -1,6 +1,7 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Conquest.h"
 #include "Director.h"
 #include "Chronicle.h"
 #include "SelfTest.h"
@@ -71,6 +72,8 @@ namespace
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_SQUAD,          // (survey only) split one member into a new squad
         ST_SQUAD_CHECK,
+        ST_CONQUEST,       // (survey only) size up hostile towns, march on one
+        ST_CONQUEST_CHECK,
         ST_BASE,           // (survey only) research: place a camp site and try to build it
         ST_BASE_CHECK,
         ST_DONE
@@ -145,6 +148,7 @@ namespace
     Character* g_splitWho = NULL; int g_splitOldSize = 0; float g_splitStartGap = 0;
     Character* g_capCarrier = NULL;
     void* g_site = NULL; int g_siteOrders = 0;
+    void* g_conquestTown = NULL; DWORD g_lastStatusSlot = 0xFFFFFFFF;
     Character* g_huntTarget = NULL;
     float      g_huntStart = 0.0f;
     float AvgDist(Character* t)
@@ -682,10 +686,10 @@ void Frame()
     {
         ActivePlatoon* old = Squad();
         Character* m[16]; const int k = Members(m, 16);
-        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Go(ST_BASE); break; }
+        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Go(ST_CONQUEST); break; }
         g_splitOld = old; g_splitWho = m[k - 1]; g_splitOldSize = old->getSquadSize();
         g_splitNew = Squads::Split(old, 1);
-        if (!g_splitNew) { Result(false, "squad: split refused"); Go(ST_BASE); break; }
+        if (!g_splitNew) { Result(false, "squad: split refused"); Go(ST_CONQUEST); break; }
         // Walk the lead away so the escort has something to follow.
         Character* rest[16]; const int r = Members(rest, 16);
         for (int i = 0; i < r; ++i) rest[i]->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true, rest[i]->getPosition() + Ogre::Vector3(600, 0, 0));
@@ -705,8 +709,81 @@ void Frame()
             Character* rest[16]; const int r = Members(rest, 16);
             const float gap = r ? g_splitWho->getPosition().distance(rest[0]->getPosition()) : 0.0f;
             Result(gap < g_splitStartGap - 100.0f, "squad: escort followed, gap " + Num((long)g_splitStartGap) + " -> " + Num((long)gap));
-            Go(ST_BASE);
+            Go(ST_CONQUEST);
         }
+        break;
+
+    case ST_CONQUEST:
+    {
+        Towns::Info towns[512]; const int tn = Towns::List(towns, 512);
+        Character* m[16]; const int k = Members(m, 16);
+        const Ogre::Vector3 here = k ? m[0]->getPosition() : Ogre::Vector3(0, 0, 0);
+        // The nearest few hostile places, for the log.
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            int bi = -1; float bd = 1e12f;
+            for (int i = 0; i < tn; ++i)
+            {
+                if (!towns[i].hostile || towns[i].kind < -1) continue;
+                const float d = towns[i].pos.distance(here);
+                if (d < bd) { bd = d; bi = i; }
+            }
+            if (bi < 0) break;
+            Character* def[128];
+            Log("conquest: " + towns[bi].name + " (" + Towns::OwnerName(towns[bi].id) + ", kind " + Num(towns[bi].kind) + ") "
+                + Num((long)bd) + " away, " + Num(Towns::Defenders(towns[bi].id, 1100.0f, def, 128)) + " defenders");
+            towns[bi].hostile = false;
+        }
+        int def = 0; float dist = 0; std::string why;
+        g_conquestTown = Conquest::PickTarget(Squad(), &def, &dist, &why);
+        if (!g_conquestTown)
+        {
+            Log("conquest: no target (" + why + "), testing the march and assault anyway");
+            g_conquestTown = Conquest::PickTarget(Squad(), &def, &dist, &why, true);
+        }
+        if (!g_conquestTown)
+        {
+            Log("conquest: no target (" + why + ")");
+            Go(ST_CONQUEST_CHECK);
+            break;
+        }
+        Log("conquest: target " + Towns::Name(g_conquestTown) + ", " + Num(def) + " defenders, " + Num((long)dist) + " away");
+        Conquest::Begin(g_conquestTown);
+        Go(ST_CONQUEST_CHECK);
+        break;
+    }
+
+    case ST_CONQUEST_CHECK:
+        if (g_conquestTown && Conquest::Busy() && InStage() < 240000)
+        {
+            if (InStage() / 15000 != g_lastStatusSlot) { g_lastStatusSlot = InStage() / 15000; DebugLog("SELFTEST conquest: " + Conquest::Status()); }
+            break;
+        }
+        if (g_conquestTown)
+            Log("conquest: after " + Num((long)(InStage() / 1000)) + "s: " + (Towns::IsMine(g_conquestTown) ? "TAKEN" : (Conquest::Busy() ? Conquest::Status() : std::string("gave up"))));
+        {
+            // Does handing a town over work at all? Try it on the nearest hostile place.
+            Towns::Info towns[512]; const int tn = Towns::List(towns, 512);
+            Character* m[16]; const int k = Members(m, 16);
+            int bi = -1; float bd = 1e12f;
+            for (int i = 0; i < tn && k; ++i)
+            {
+                if (!towns[i].hostile || Towns::IsMine(towns[i].id)) continue;
+                const float d = towns[i].pos.distance(m[0]->getPosition());
+                if (d < bd) { bd = d; bi = i; }
+            }
+            if (bi >= 0)
+            {
+                const std::string before = Towns::OwnerName(towns[bi].id);
+                const bool ok = Towns::Claim(towns[bi].id, Squad());
+                Character* def[128];
+                Log("conquest: claim " + towns[bi].name + ": " + before + " -> " + Towns::OwnerName(towns[bi].id)
+                    + ", defenders now " + Num(Towns::Defenders(towns[bi].id, 1100.0f, def, 128)));
+                Result(ok, "conquest: a town can change hands");
+            }
+            else Log("conquest: no hostile town to try a claim on");
+        }
+        Finish();
         break;
 
     case ST_BASE:

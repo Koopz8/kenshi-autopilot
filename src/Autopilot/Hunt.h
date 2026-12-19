@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <ogre/OgreVector3.h>
+
 class ActivePlatoon;
 class Character;
 
@@ -24,4 +26,6 @@ namespace Hunt
     int  UnitTests();                                  // returns failures
     Character* FindTarget(ActivePlatoon* squad, int* gang, float* dist);
     int  Attack(ActivePlatoon* squad, Character* target);   // members ordered
+    // Standing members, their average blood (0..1) and where they are.
+    int  Strength(ActivePlatoon* squad, float* blood01, Ogre::Vector3* centre);
 }

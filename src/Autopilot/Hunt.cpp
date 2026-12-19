@@ -130,6 +130,15 @@ int Attack(ActivePlatoon* squad, Character* target)
     return ordered;
 }
 
+int Strength(ActivePlatoon* squad, float* blood01, Ogre::Vector3* centre)
+{
+    Character* mine[32]; float blood = 0; Ogre::Vector3 c(0, 0, 0);
+    const int n = squad ? Standing(squad, mine, 32, blood, c) : 0;
+    if (blood01) *blood01 = blood;
+    if (centre) *centre = c;
+    return n;
+}
+
 bool Busy() { return (long)(g_busyUntil - GetTickCount()) > 0; }
 
 void Tick(ActivePlatoon* squad, bool busy)

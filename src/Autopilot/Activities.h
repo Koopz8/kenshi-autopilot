@@ -19,6 +19,7 @@ namespace Activities
         SQUADS,      // split a big squad into escorts that follow (Squads)
         SLAVING,     // carry off knocked-out enemies to sell or turn in (Captives)
         CAMERA,      // the camera follows whoever is doing something interesting (Director)
+        CONQUEST,    // march on hostile towns the squad can beat and take them (Conquest)
         COUNT
     };
 

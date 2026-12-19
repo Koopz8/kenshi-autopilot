@@ -7,6 +7,7 @@
 
 #include "Chronicle.h"
 #include "Director.h"
+#include "Conquest.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -75,7 +76,8 @@ namespace
     std::string StatusText()
     {
         const std::string shot = Director::Shot();
-        return Doctrine::CurrentPosture().describe() + "\n" + Journey::Status() + (shot.empty() ? std::string() : "\n" + shot);
+        const std::string war = Conquest::Status();
+        return Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot);
     }
 
     struct SliderBinding
@@ -220,7 +222,8 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy() || Hunt::Busy() || Captives::Busy());
             Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
             Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
-            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy());
+            Conquest::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Captives::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy() || Conquest::Busy());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Chronicle::Tick(thisptr);
             Director::Tick(thisptr);

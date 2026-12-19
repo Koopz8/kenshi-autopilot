@@ -6,6 +6,9 @@
 
 #pragma once
 
+class ActivePlatoon;
+class Character;
+
 #include <string>
 #include <ogre/OgreVector3.h>
 
@@ -30,4 +33,12 @@ namespace Towns
     bool Shop(void* id, Ogre::Vector3& pos, std::string& name);
     // That shop's stock (NULL if none). Opaque Inventory*.
     void* ShopStock(void* id, std::string* diag = NULL);
+
+    // --- conquest ---
+    // Standing people of the town's own faction within radius of it.
+    int   Defenders(void* id, float radius, Character** out, int max);
+    std::string OwnerName(void* id);
+    bool  IsMine(void* id);
+    // Hand the town to the player's faction. True if it changed hands.
+    bool  Claim(void* id, ActivePlatoon* squad);
 }

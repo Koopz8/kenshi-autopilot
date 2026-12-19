@@ -125,6 +125,43 @@ int List(Info* out, int max)
     return n;
 }
 
+int Defenders(void* id, float radius, Character** out, int max)
+{
+    TownBase* t = Find(id);
+    if (!t || !t->getFaction()) return 0;
+    Character* nearby[256];
+    const int k = World::CharactersNear(t->getPosition(), radius, nearby, 256);
+    int n = 0;
+    for (int i = 0; i < k && n < max; ++i)
+    {
+        Character* c = nearby[i];
+        if (!c || c->isDead() || c->isDown() || c->isBeingCarried()) continue;
+        if (c->getFaction() != t->getFaction()) continue;
+        out[n++] = c;
+    }
+    return n;
+}
+
+std::string OwnerName(void* id)
+{
+    TownBase* t = Find(id);
+    return t ? World::FactionName(t->getFaction()) : std::string();
+}
+
+bool IsMine(void* id)
+{
+    TownBase* t = Find(id);
+    return t && ou && ou->player && t->getFaction() == ou->player->getFaction();
+}
+
+bool Claim(void* id, ActivePlatoon* squad)
+{
+    TownBase* t = Find(id);
+    if (!t || !ou || !ou->player) return false;
+    t->setFaction(ou->player->getFaction(), squad);
+    return t->getFaction() == ou->player->getFaction();
+}
+
 bool Position(void* id, Ogre::Vector3& out)
 {
     TownBase* t = Find(id);

@@ -13,7 +13,7 @@ namespace Chronicle
     enum Kind
     {
         FIGHT_WON, FIGHT_LOST, DEATH, RECRUIT, CAPTURE, BOUNTY, SLAVE_SOLD,
-        LOOT, TRADE, TOWN_FOUND, ARRIVED, SPLIT, OTHER, KIND_COUNT
+        LOOT, TRADE, TOWN_FOUND, ARRIVED, SPLIT, OTHER, TOWN_TAKEN, KIND_COUNT
     };
 
     void Record(Kind k, const std::string& text, int cats = 0);

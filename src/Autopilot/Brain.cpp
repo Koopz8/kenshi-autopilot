@@ -368,6 +368,7 @@ std::string Thoughts()
 
 const Decision& LastIssued()  { return g_last; }
 bool Busy() { return g_busy; }
+bool Retreating() { return g_retreating; }
 void Narrate(const std::string& line) { Think(line); }
 unsigned        IssuedCount() { return g_issued; }
 

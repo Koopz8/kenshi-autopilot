@@ -8,8 +8,8 @@ namespace
 {
     // Defaults: everything except travel, which is the one that takes the
     // squad somewhere the player didn't choose.
-    bool g_on[COUNT] = { true, true, false, true, true, true, true, true, true, true };
-    const char* g_names[COUNT] = { "Retreat", "Medic", "Travel", "Looting", "Recruiting", "Trading", "Picking fights", "Squads", "Slaving", "Follow camera" };
+    bool g_on[COUNT] = { true, true, false, true, true, true, true, true, true, true, true };
+    const char* g_names[COUNT] = { "Retreat", "Medic", "Travel", "Looting", "Recruiting", "Trading", "Picking fights", "Squads", "Slaving", "Follow camera", "Taking towns" };
 }
 
 bool On(Id a)            { return a >= 0 && a < COUNT && g_on[a]; }
