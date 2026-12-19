@@ -116,6 +116,91 @@ std::string Describe(Character* c)
     return s;
 }
 
+namespace
+{
+    bool IsFood(Item* it) { return it && (it->itemFunction == ITEM_FOOD); }
+    bool IsAid(Item* it)  { return it && (it->itemFunction == ITEM_FIRSTAID); }
+
+    void CountSquad(ActivePlatoon* squad, int& members, int& food, int& aid)
+    {
+        members = food = aid = 0;
+        lektor<RootObject*>* things = squad ? squad->getThings() : NULL;
+        for (int i = 0; things && i < (int)things->size(); ++i)
+        {
+            Character* c = MemberAt(squad, i);
+            if (!c || c->isDead()) continue;
+            ++members;
+            Inventory* inv = c->getInventory();
+            if (!inv) continue;
+            const lektor<Item*>& all = inv->getAllItems();
+            for (uint32_t k = 0; k < all.size(); ++k)
+            {
+                const int q = all[k] && all[k]->quantity > 0 ? all[k]->quantity : 1;
+                if (IsFood(all[k])) food += q; else if (IsAid(all[k])) aid += q;
+            }
+        }
+    }
+}
+
+int StockCount(void* stock, int* food, int* aid)
+{
+    Inventory* inv = static_cast<Inventory*>(stock);
+    int f = 0, a = 0, n = 0;
+    if (inv)
+    {
+        const lektor<Item*>& all = inv->getAllItems();
+        n = (int)all.size();
+        for (uint32_t i = 0; i < all.size(); ++i) { if (IsFood(all[i])) ++f; else if (IsAid(all[i])) ++a; }
+    }
+    if (food) *food = f;
+    if (aid) *aid = a;
+    return n;
+}
+
+int Restock(ActivePlatoon* squad, Character* buyer, void* stock, int budget, int* bought, std::string& report)
+{
+    if (bought) *bought = 0;
+    report.clear();
+    Inventory* shop = static_cast<Inventory*>(stock);
+    Inventory* bag = buyer ? buyer->getInventory() : NULL;
+    if (!shop || !bag) return 0;
+    int members, food, aid;
+    CountSquad(squad, members, food, aid);
+    int needFood = 2 * members - food, needAid = members - aid;
+    int spent = 0, n = 0;
+    const char* why = "needs met";
+    char need[64]; sprintf_s(need, sizeof(need), " (need food %d, aid %d)", needFood, needAid);
+    // Cheapest first, one unit at a time, so the budget goes furthest.
+    for (int pass = 0; pass < 64 && (needFood > 0 || needAid > 0); ++pass)
+    {
+        Item* pick = NULL; int pickV = 0;
+        const lektor<Item*>& all = shop->getAllItems();
+        for (uint32_t i = 0; i < all.size(); ++i)
+        {
+            Item* it = all[i];
+            if (!it || !((needFood > 0 && IsFood(it)) || (needAid > 0 && IsAid(it)))) continue;
+            const int q = it->quantity > 0 ? it->quantity : 1;
+            const int unit = it->getValueAll(true) / q;
+            if (!pick || unit < pickV) { pick = it; pickV = unit; }
+        }
+        if (!pick) { why = "nothing suitable left"; break; }
+        const int price = pickV > 0 ? pickV : 1;
+        if (spent + price > budget) { why = "over budget"; break; }
+        if (!Money::Take(price)) { why = "money take refused"; break; }
+        const bool food1 = IsFood(pick);
+        Item* got = shop->removeItemDontDestroy_returnsItem(pick, 1, true);  // copy when splitting a stack
+        if (!got) { Money::Add(price); why = "shop refused to hand it over"; break; }
+        bag->addItem(got, 1, true, false);
+        spent += price; ++n;
+        if (food1) --needFood; else --needAid;
+    }
+    char b[128];
+    sprintf_s(b, sizeof(b), "%d item%s for %s", n, n == 1 ? "" : "s", Money::Fmt(spent));
+    report = std::string(b) + need + ", stopped: " + why;
+    if (bought) *bought = n;
+    return spent;
+}
+
 bool Busy() { return g_seller != NULL; }
 
 void Tick(ActivePlatoon* squad, bool busy)
@@ -133,8 +218,13 @@ void Tick(ActivePlatoon* squad, bool busy)
             int n = 0;
             const int earned = SellAll(g_seller, &n);
             char b[96]; sprintf_s(b, sizeof(b), " sells %d item%s", n, n == 1 ? "" : "s");
-            Brain::Narrate(g_seller->getName() + b + " at " + g_shopName + " for " + Money::Fmt(earned)
+            if (n) Brain::Narrate(g_seller->getName() + b + " at " + g_shopName + " for " + Money::Fmt(earned)
                            + " (" + Money::Fmt(Money::Get()) + " total)");
+            void* stock = Towns::ShopStock(Journey::RestingIn());
+            int got = 0; std::string rep;
+            const int budget = Money::Get() / 4;            // never spend more than a quarter
+            Restock(squad, g_seller, stock, budget, &got, rep);
+            if (got) Brain::Narrate(g_seller->getName() + " stocks up on food and first aid: " + rep);
             g_seller = NULL;
         }
         else if (now - g_lastOrder > 8000) WalkToShop();
@@ -157,11 +247,24 @@ void Tick(ActivePlatoon* squad, bool busy)
         const int v = SellableValue(c, NULL);
         if (v > bestV) { bestV = v; best = c; }
     }
-    if (!best || bestV < 50) return;
+    int members, food, aid;
+    CountSquad(squad, members, food, aid);
+    const bool needSupplies = food < 2 * members || aid < members;
+    if ((!best || bestV < 50) && !needSupplies) return;
+    if (!best)
+    {
+        for (int i = 0; things && i < (int)things->size() && !best; ++i)
+        {
+            Character* c = MemberAt(squad, i);
+            if (c && !c->isDead() && !c->isDown()) best = c;
+        }
+        if (!best) return;
+    }
     if (!Towns::Shop(town, g_shopPos, g_shopName)) { Brain::Narrate("No shop here to sell the loot"); return; }
     if (g_shopName.empty()) g_shopName = "the shop";
     g_seller = best; g_started = now;
-    Brain::Narrate(best->getName() + " heads to " + g_shopName + " to sell about " + Money::Fmt(bestV) + " of loot");
+    if (bestV >= 50) Brain::Narrate(best->getName() + " heads to " + g_shopName + " to sell about " + Money::Fmt(bestV) + " of loot");
+    else Brain::Narrate(best->getName() + " heads to " + g_shopName + " for supplies");
     WalkToShop();
     Journey::ExtendRest(30000);
 }

@@ -8,6 +8,7 @@
 #include "Loot.h"
 #include "Recruit.h"
 #include "Trade.h"
+#include "Towns.h"
 #include "Money.h"
 
 #include <Debug.h>
@@ -478,6 +479,28 @@ void Frame()
         std::string report;
         const int n = Recruit::Survey(sq, c, 16, report);
         DebugLog("SELFTEST recruit survey (money " + Num(Recruit::Money(sq)) + "):\n" + report);
+        {
+            // Restock from the nearest town's shop (throwaway save copy).
+            Character* m[16]; const int k = Members(m, 16);
+            Towns::Info towns[256]; const int tn = Towns::List(towns, 256);
+            int bi = -1; float bd = 4000.0f;
+            for (int i = 0; i < tn && k; ++i) { const float d = towns[i].pos.distance(m[0]->getPosition()); if (d < bd) { bd = d; bi = i; } }
+            if (bi < 0) Log("buy check skipped: no town within 4000");
+            else
+            {
+                std::string diag;
+                void* stock = Towns::ShopStock(towns[bi].id, &diag);
+                Log("buy: shops near " + towns[bi].name + ": " + diag);
+                int f = 0, a2 = 0; const int total = Trade::StockCount(stock, &f, &a2);
+                Log("buy: " + towns[bi].name + " shop stock " + Num(total) + " items (" + Num(f) + " food, " + Num(a2) + " first aid)" + (stock ? "" : " [no shop]"));
+                if (f + a2 > 0)
+                {
+                    const int before = Money::Get(); int got = 0; std::string rep;
+                    const int spent = Trade::Restock(sq, m[0], stock, 2000, &got, rep);
+                    Result(got > 0 && Money::Get() == before - spent, "buy: " + rep + ", money " + Num(before) + " -> " + Num(Money::Get()));
+                }
+            }
+        }
         {
             // Sell on the spot from whoever carries the most sellable loot.
             Character* m[16]; const int k = Members(m, 16);

@@ -28,4 +28,6 @@ namespace Towns
 
     // A shop in that town (any kind). False if it has none.
     bool Shop(void* id, Ogre::Vector3& pos, std::string& name);
+    // That shop's stock (NULL if none). Opaque Inventory*.
+    void* ShopStock(void* id, std::string* diag = NULL);
 }

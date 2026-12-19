@@ -14,6 +14,8 @@
 #include <kenshi/SharedKing.h>
 #include <kenshi/Town.h>
 #include <kenshi/ZoneManager.h>
+#include <kenshi/Inventory.h>
+#include <cstdio>
 #include <kenshi/Building/Building.h>
 #include <kenshi/FactionRelations.h>
 #include <kenshi/PlayerInterface.h>
@@ -117,14 +119,48 @@ bool Position(void* id, Ogre::Vector3& out)
 
 std::string Name(void* id) { return NameOf(Find(id)); }
 
+namespace
+{
+    // The best-stocked shop (or shop counter) near the town: findAnyShop()
+    // returned nothing in Squin, so look at nearby buildings directly.
+    Building* BestShop(TownBase* t, std::string* diag)
+    {
+        if (!t || !ou) return NULL;
+        lektor<RootObject*> found;
+        ou->getObjectsWithinSphere(found, t->getPosition(), 2500.0f, BUILDING, 400, NULL);
+        Building* best = NULL; int bestN = 0, shops = 0;
+        for (uint32_t i = 0; i < found.size(); ++i)
+        {
+            RootObject* o = found[i];
+            if (!o || o->getDataType() != BUILDING) continue;
+            Building* b = static_cast<Building*>(o);
+            if (!b->isAShop()) continue;
+            ++shops;
+            Inventory* inv = b->getInventory();
+            const int n = inv ? (int)inv->getAllItems().size() : 0;
+            if (n > bestN) { bestN = n; best = b; }
+        }
+        if (diag)
+        {
+            char buf[96]; sprintf_s(buf, sizeof(buf), "%d buildings, %d shops, best has %d items", (int)found.size(), shops, bestN);
+            *diag = buf;
+        }
+        return best;
+    }
+}
+
 bool Shop(void* id, Ogre::Vector3& pos, std::string& name)
 {
-    TownBase* t = Find(id);
-    if (!t || t->townType == TOWN_NEST || !ou || !ou->zoneMgr) return false;
-    Building* b = ou->zoneMgr->findAnyShop(static_cast<Town*>(t));
+    Building* b = BestShop(Find(id), NULL);
     if (!b) return false;
     pos = b->getPosition();
     name = b->getName();
     return true;
+}
+
+void* ShopStock(void* id, std::string* diag)
+{
+    Building* b = BestShop(Find(id), diag);
+    return b ? b->getInventory() : NULL;
 }
 }

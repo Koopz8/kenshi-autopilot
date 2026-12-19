@@ -21,4 +21,10 @@ namespace Trade
     int  SellableValue(Character* c, int* count);
     int  SellAll(Character* seller, int* count, bool testAnyOne = false);   // sells on the spot; returns cats earned
     std::string Describe(Character* c);           // one line per item, for logs
+
+    // Buy food / first aid from a shop's stock (opaque Inventory*) until the
+    // buyer's squad has `perMember` of each per member, within budget.
+    // Returns cats spent; *bought gets the item count; report gets a summary.
+    int  Restock(ActivePlatoon* squad, Character* buyer, void* stock, int budget, int* bought, std::string& report);
+    int  StockCount(void* stock, int* food, int* aid);
 }
