@@ -23,6 +23,7 @@
 // Owned by Autopilot.cpp.
 void Autopilot_SetEnabled(bool on);
 bool Autopilot_PanelBuilt();
+bool Autopilot_TitleSeen();
 
 namespace SelfTest
 {
@@ -128,7 +129,23 @@ namespace
 
 void Init()
 {
+    // RE_Kenshi may start the game from its own RE_Kenshi\ copy of the exe, so
+    // don't trust the working directory: try it, then the exe's folder and its parent.
     std::ifstream f("autopilot_selftest.txt");
+    if (!f)
+    {
+        char exe[MAX_PATH] = {0};
+        GetModuleFileNameA(NULL, exe, MAX_PATH);
+        std::string dir(exe);
+        for (int up = 0; up < 2 && !f; ++up)
+        {
+            const size_t slash = dir.find_last_of("\\/");
+            if (slash == std::string::npos) break;
+            dir.erase(slash);
+            f.clear();
+            f.open((dir + "\\autopilot_selftest.txt").c_str());
+        }
+    }
     if (!f) return;
     std::getline(f, g_save);
     while (!g_save.empty() && (g_save[g_save.size()-1] == '\r' || g_save[g_save.size()-1] == ' '))
@@ -153,9 +170,11 @@ void Frame()
     switch (g_stage)
     {
     case ST_WAIT_TITLE:
-        if (Autopilot_PanelBuilt() && InStage() > TITLE_DELAY_MS)
+        if (InStage() > WORLD_TIMEOUT_MS) { Result(false, "title screen never came up"); Finish(); break; }
+        if (Autopilot_TitleSeen() && InStage() > TITLE_DELAY_MS)
         {
-            Result(true, "panel built at title screen");
+            // Keep going without the panel: the doctrine logic doesn't need it.
+            Result(Autopilot_PanelBuilt(), "panel built at title screen");
             SaveManager* sm = SaveManager::getSingleton();
             if (!sm) { Result(false, "no SaveManager"); Finish(); break; }
             Log("loading save '" + g_save + "'");

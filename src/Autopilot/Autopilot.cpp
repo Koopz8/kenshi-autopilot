@@ -157,15 +157,19 @@ void Autopilot_SetEnabled(bool on)
     RefreshReadout();
 }
 bool Autopilot_PanelBuilt() { return g_enableButton != NULL; }
+static bool g_titleSeen = false;
+bool Autopilot_TitleSeen()   { return g_titleSeen; }
 
 // ---------------------------------------------------------------------------
-// Frame clock - only used to drive the self-test. Runs from the title screen on.
+// Frame clock - only used to drive the self-test. MyGUI's frame event fires on
+// every frame from the title screen on (GameWorld's main loop doesn't run at
+// the title screen, so it can't be used to start a load).
 // ---------------------------------------------------------------------------
 
-void (*mainLoop_orig)(GameWorld*, float) = NULL;
-void mainLoop_hook(GameWorld* thisptr, float time)
+static void OnGuiFrame(float)
 {
-    mainLoop_orig(thisptr, time);
+    static bool logged = false;
+    if (!logged) { logged = true; DebugLog("frame clock running"); }
     if (SelfTest::Active()) SelfTest::Frame();
 }
 
@@ -198,7 +202,22 @@ TitleScreen* (*TitleScreen_orig)(TitleScreen*) = NULL;
 TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
 {
     TitleScreen* ts = TitleScreen_orig(thisptr);
+    g_titleSeen = true;
+    DebugLog("title screen up, building panel");
+    {
+        static bool subscribed = false;
+        if (SelfTest::Active() && !subscribed && MyGUI::Gui::getInstancePtr())
+        {
+            subscribed = true;
+            MyGUI::Gui::getInstancePtr()->eventFrameStart += MyGUI::newDelegate(OnGuiFrame);
+        }
+    }
 
+    // A MyGUI exception escaping this hook unwinds into the game's own
+    // TitleScreen construction, so catch everything and say which step broke.
+    const char* step = "window";
+    try
+    {
     MyGUI::Gui* gui = MyGUI::Gui::getInstancePtr();
     MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
         SKIN_WINDOW, 0.02f, 0.18f, 0.26f, 0.52f,
@@ -206,6 +225,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     w->setCaption("Autopilot — Doctrine");
     MyGUI::Widget* client = w->getClientWidget();
 
+    step = "sliders";
     g_sliderCount = 0;
     MakeSlider(client, "Aggression",    &Doctrine::Traits::aggression,    0.03f);
     MakeSlider(client, "Caution",       &Doctrine::Traits::caution,       0.10f);
@@ -214,6 +234,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     MakeSlider(client, "Loyalty",       &Doctrine::Traits::loyalty,       0.31f);
     MakeSlider(client, "Improvisation", &Doctrine::Traits::improvisation, 0.38f);
 
+    step = "preset buttons";
     // Presets, two rows of three.
     for (int i = 0; i < Doctrine::PRESET_COUNT; ++i)
     {
@@ -229,6 +250,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
 
     // Legibility line — design doc §7.5. Right now it only reports posture;
     // once the planner exists this is where the FitnessSelector scores go.
+    step = "posture label";
     g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(
         SKIN_TEXT, 0.04f, 0.65f, 0.92f, 0.14f, MyGUI::Align::Default);
 
@@ -236,8 +258,21 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         SKIN_BUTTON, 0.04f, 0.82f, 0.92f, 0.09f, MyGUI::Align::Default);
     g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
 
+    step = "readout";
     Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
     RefreshReadout();
+    DebugLog("panel built");
+    }
+    catch (const std::exception& e)
+    {
+        g_enableButton = NULL; g_postureLabel = NULL; g_sliderCount = 0;
+        ErrorLog(std::string("panel failed at ") + step + ": " + e.what());
+    }
+    catch (...)
+    {
+        g_enableButton = NULL; g_postureLabel = NULL; g_sliderCount = 0;
+        ErrorLog(std::string("panel failed at ") + step + " (unknown exception)");
+    }
 
     return ts;
 }
@@ -247,18 +282,14 @@ __declspec(dllexport) void startPlugin()
     if (KenshiLib::SUCCESS != KenshiLib::AddHook(
             KenshiLib::GetRealAddress(&TitleScreen::_CONSTRUCTOR),
             TitleScreen_hook, &TitleScreen_orig))
-        ErrorLog("Autopilot: could not hook TitleScreen");
+        ErrorLog("could not hook TitleScreen");
 
     if (KenshiLib::SUCCESS != KenshiLib::AddHook(
             KenshiLib::GetRealAddress(&ActivePlatoon::_NV_periodicUpdate),
             periodicUpdate_hook, &periodicUpdate_orig))
-        ErrorLog("Autopilot: could not hook ActivePlatoon::periodicUpdate");
+        ErrorLog("could not hook ActivePlatoon::periodicUpdate");
 
     SelfTest::Init();
-    if (SelfTest::Active() && KenshiLib::SUCCESS != KenshiLib::AddHook(
-            KenshiLib::GetRealAddress(&GameWorld::_NV_mainLoop_GPUSensitiveStuff),
-            mainLoop_hook, &mainLoop_orig))
-        ErrorLog("Autopilot: could not hook GameWorld::mainLoop_GPUSensitiveStuff (self-test can't run)");
 
     DebugLog("Autopilot v2a (doctrine posture) loaded.");
 }

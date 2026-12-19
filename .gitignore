@@ -19,3 +19,6 @@ mods/*/*.dll
 
 # the VS2010 iso, 2GB, do not commit
 iso/
+
+# dev loop output
+tools/out/
