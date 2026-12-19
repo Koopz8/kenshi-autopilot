@@ -9,6 +9,7 @@
 #include "Recruit.h"
 #include "Trade.h"
 #include "Hunt.h"
+#include "Squads.h"
 #include "Towns.h"
 #include "Money.h"
 
@@ -60,6 +61,8 @@ namespace
         ST_HUNT,           // attack the nearest hostile; the squad must close on it
         ST_HUNT_CHECK,
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
+        ST_SQUAD,          // (survey only) split one member into a new squad
+        ST_SQUAD_CHECK,
         ST_DONE
     };
 
@@ -128,6 +131,8 @@ namespace
         return n;
     }
 
+    ActivePlatoon* g_splitOld = NULL; ActivePlatoon* g_splitNew = NULL;
+    Character* g_splitWho = NULL; int g_splitOldSize = 0; float g_splitStartGap = 0;
     Character* g_huntTarget = NULL;
     float      g_huntStart = 0.0f;
     float AvgDist(Character* t)
@@ -259,7 +264,7 @@ void Frame()
             Character* m[16];
             const int n = Members(m, 16);
             Log("squad has " + Num(n) + " member(s) that can take orders");
-            if (g_surveyOnly) { Go(ST_HUNT); break; }
+            if (g_surveyOnly) { Autopilot_SetEnabled(true); Go(ST_HUNT); break; }
             g_preset = 0;
             g_ticksAtEnable = g_ticks;
             Autopilot_SetEnabled(true);
@@ -568,14 +573,45 @@ void Frame()
                 for (int i = 0; i < k && i < 2; ++i) DebugLog("SELFTEST inventory of " + m[i]->getName() + ":\n" + Trade::Describe(m[i]));
             }
         }
-        if (!n) { Log("recruit live check skipped: nobody recruitable near the save's spot"); Finish(); break; }
+        if (!n) { Log("recruit live check skipped: nobody recruitable near the save's spot"); { if (g_surveyOnly) Go(ST_SQUAD); else Finish(); } break; }
         const int before = sq->getSquadSize();
         const bool ok = Recruit::Hire(sq, c[0], 0);    // free in the test: don't spend the save's cats
         Result(ok, std::string("recruit: hire call ") + (ok ? "accepted" : "refused"));
         Result(sq->getSquadSize() > before, "recruit: squad " + Num(before) + " -> " + Num(sq->getSquadSize()));
-        Finish();
+        { if (g_surveyOnly) Go(ST_SQUAD); else Finish(); }
         break;
     }
+
+    case ST_SQUAD:
+    {
+        ActivePlatoon* old = Squad();
+        Character* m[16]; const int k = Members(m, 16);
+        if (!old || k < 3) { Log("squad split skipped: need 3+ members"); Finish(); break; }
+        g_splitOld = old; g_splitWho = m[k - 1]; g_splitOldSize = old->getSquadSize();
+        g_splitNew = Squads::Split(old, 1);
+        if (!g_splitNew) { Result(false, "squad: split refused"); Finish(); break; }
+        // Walk the lead away so the escort has something to follow.
+        Character* rest[16]; const int r = Members(rest, 16);
+        for (int i = 0; i < r; ++i) rest[i]->addOrder(NULL, MOVE_CUS_ORDERED, NULL, false, true, rest[i]->getPosition() + Ogre::Vector3(600, 0, 0));
+        g_splitStartGap = g_splitWho->getPosition().distance(rest[0]->getPosition() + Ogre::Vector3(600, 0, 0));
+        Go(ST_SQUAD_CHECK);
+        break;
+    }
+
+    case ST_SQUAD_CHECK:
+        if (InStage() > 15000)
+        {
+            const bool moved = g_splitWho->getPlatoon() == g_splitNew;
+            Result(moved && Squads::IsEscort(g_splitNew) && Squad() == g_splitOld,
+                   "squad: " + g_splitWho->getName() + (moved ? " is in the escort" : " stayed put")
+                   + ", lead " + Num(g_splitOldSize) + " -> " + Num(g_splitOld->getSquadSize())
+                   + (Squad() == g_splitOld ? ", lead still selected" : ", SELECTION MOVED"));
+            Character* rest[16]; const int r = Members(rest, 16);
+            const float gap = r ? g_splitWho->getPosition().distance(rest[0]->getPosition()) : 0.0f;
+            Result(gap < g_splitStartGap - 100.0f, "squad: escort followed, gap " + Num((long)g_splitStartGap) + " -> " + Num((long)gap));
+            Finish();
+        }
+        break;
 
     default:
         break;

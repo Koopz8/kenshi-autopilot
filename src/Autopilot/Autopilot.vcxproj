@@ -96,6 +96,7 @@
     <ClCompile Include="Recruit.cpp" />
     <ClCompile Include="Trade.cpp" />
     <ClCompile Include="Hunt.cpp" />
+    <ClCompile Include="Squads.cpp" />
     <ClCompile Include="Money.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -109,6 +110,7 @@
     <ClInclude Include="Recruit.h" />
     <ClInclude Include="Trade.h" />
     <ClInclude Include="Hunt.h" />
+    <ClInclude Include="Squads.h" />
     <ClInclude Include="Money.h" />
     <ClInclude Include="World.h" />
   </ItemGroup>

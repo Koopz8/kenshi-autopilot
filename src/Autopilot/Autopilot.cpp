@@ -13,6 +13,7 @@
 #include "Recruit.h"
 #include "Trade.h"
 #include "Hunt.h"
+#include "Squads.h"
 #include "Activities.h"
 
 #include <Debug.h>
@@ -178,7 +179,14 @@ namespace
 bool (*periodicUpdate_orig)(ActivePlatoon*) = NULL;
 bool periodicUpdate_hook(ActivePlatoon* thisptr)
 {
-    if (g_enabled && thisptr && thisptr->isPlayer)
+    if (g_enabled && thisptr && thisptr->isPlayer && thisptr != Squads::Lead())
+    {
+        // Not the squad being driven: escorts we made follow it.
+        static int s_seen = 0;
+        if (Squads::IsEscort(thisptr) && s_seen < 2) { ++s_seen; DebugLog("squads: escort squad is ticking"); }
+        if (Squads::IsEscort(thisptr)) Squads::Follow(thisptr, Squads::Lead());
+    }
+    else if (g_enabled && thisptr && thisptr->isPlayer)
     {
         SelfTest::NoteTick();
 
@@ -196,6 +204,7 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
             Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy());
+            Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();
