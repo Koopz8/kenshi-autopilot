@@ -1,8 +1,8 @@
-// Autopilot.cpp — plugin entry, tactical clock, and the doctrine panel.
+﻿// Autopilot.cpp â€” plugin entry, tactical clock, and the doctrine panel.
 //
 // This is v2a from the design doc's build order: doctrine's posture half only.
 // No planner, no campaigns, no interrupts yet. The gate it has to pass is
-// simple and behavioural — move the Caution slider, and the next fight looks
+// simple and behavioural â€” move the Caution slider, and the next fight looks
 // different. If that doesn't feel real, nothing built on top of it will.
 
 #include "Doctrine.h"
@@ -14,6 +14,7 @@
 #include "Trade.h"
 #include "Hunt.h"
 #include "Squads.h"
+#include "Captives.h"
 #include "Activities.h"
 
 #include <Debug.h>
@@ -50,7 +51,7 @@ namespace
     const char* SKIN_TEXT   = "Kenshi_TextboxStandardText";
 
     // NOTE: Kenshi's own MyGUI::Slider wrapper (kenshi/gui/MyGUI_Slider.h) is
-    // reconstructed for LAYOUT ONLY — every one of its methods is no_addr, so a
+    // reconstructed for LAYOUT ONLY â€” every one of its methods is no_addr, so a
     // plugin cannot call setScrollRange / getScrollValue on it. Build sliders
     // from plain MyGUI::ScrollBar, which is fully available in the bundled
     // MyGUI headers.
@@ -172,10 +173,11 @@ namespace
 }
 
 // ---------------------------------------------------------------------------
-// Tactical clock — ActivePlatoon::periodicUpdate, filtered to player squads.
-// Design doc §4: this fires once per SQUAD, not once per character per frame.
+// Tactical clock â€” ActivePlatoon::periodicUpdate, filtered to player squads.
+// Design doc Â§4: this fires once per SQUAD, not once per character per frame.
 // ---------------------------------------------------------------------------
 
+bool g_testNoPosture = false;   // self-test bisect switch
 bool (*periodicUpdate_orig)(ActivePlatoon*) = NULL;
 bool periodicUpdate_hook(ActivePlatoon* thisptr)
 {
@@ -197,13 +199,21 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
         if (now - g_lastTickMs >= (DWORD)(TICK_INTERVAL * 1000.0f))
         {
             g_lastTickMs = now;
-            Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
-            Brain::Tick(thisptr);
-            Loot::Tick(thisptr, Brain::Busy());
-            Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy());
+            // Re-sending posture toggles cancels a fresh attack order (seen
+            // 2026-12-19: a picked fight never started until posture was held
+            // off), so leave the squad alone while one of our orders is live.
+            if (!g_testNoPosture && !Hunt::Busy() && !Brain::Busy() && !Captives::Busy())
+                Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
+            // While a fight we picked is starting, the medic would pull fighters
+            // off to patch each other up; the reflexes resume once it's on.
+            if (!Hunt::Busy() && !Captives::Busy()) Brain::Tick(thisptr);
+            // A fight we just picked hasn't flagged anyone as in combat yet.
+            Loot::Tick(thisptr, Brain::Busy() || Hunt::Busy());
+            Captives::Tick(thisptr, Brain::Busy() || Hunt::Busy() || Loot::Busy());
+            Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy() || Hunt::Busy() || Captives::Busy());
             Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
             Hunt::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
-            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
@@ -288,7 +298,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
         SKIN_WINDOW, 0.02f, 0.14f, 0.26f, 0.66f,
         MyGUI::Align::Default, "Window", "AutopilotDoctrineWindow");
-    w->setCaption("Autopilot — Doctrine");
+    w->setCaption("Autopilot â€” Doctrine");
     MyGUI::Widget* client = w->getClientWidget();
 
     step = "sliders";
@@ -314,7 +324,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         b->eventMouseButtonClick += MyGUI::newDelegate(OnPreset);
     }
 
-    // Legibility line — design doc §7.5. Right now it only reports posture;
+    // Legibility line â€” design doc Â§7.5. Right now it only reports posture;
     // once the planner exists this is where the FitnessSelector scores go.
     step = "posture label";
     g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(

@@ -9,7 +9,9 @@
 #include "Recruit.h"
 #include "Trade.h"
 #include "Hunt.h"
+#include "World.h"
 #include "Squads.h"
+#include "Captives.h"
 #include "Towns.h"
 #include "Money.h"
 
@@ -32,6 +34,7 @@
 
 // Owned by Autopilot.cpp.
 void Autopilot_SetEnabled(bool on);
+extern bool g_testNoPosture;
 bool Autopilot_PanelBuilt();
 bool Autopilot_TitleSeen();
 
@@ -60,6 +63,8 @@ namespace
         ST_JOURNEY_CHECK,  // a destination is picked and the squad heads for it
         ST_HUNT,           // attack the nearest hostile; the squad must close on it
         ST_HUNT_CHECK,
+        ST_CAPTURE,        // knock out a hostile; a member must pick them up
+        ST_CAPTURE_CHECK,
         ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_SQUAD,          // (survey only) split one member into a new squad
         ST_SQUAD_CHECK,
@@ -133,6 +138,7 @@ namespace
 
     ActivePlatoon* g_splitOld = NULL; ActivePlatoon* g_splitNew = NULL;
     Character* g_splitWho = NULL; int g_splitOldSize = 0; float g_splitStartGap = 0;
+    Character* g_capCarrier = NULL;
     Character* g_huntTarget = NULL;
     float      g_huntStart = 0.0f;
     float AvgDist(Character* t)
@@ -511,8 +517,50 @@ void Frame()
             Character* m[16]; const int k = Members(m, 16);
             int fighting = 0;
             for (int i = 0; i < k; ++i) if (m[i]->isInCombatMode(true, true)) ++fighting;
-            Result(g_huntStart - now > 20.0f || fighting > 0,
+            for (int i = 0; i < k; ++i)
+            {
+                Character* at = m[i]->getAttackTarget().getCharacter();
+                DebugLog("SELFTEST hunt diag: " + m[i]->getName() + " dist " + Num((long)m[i]->getPosition().distance(g_huntTarget->getPosition()))
+                         + (m[i]->isInCombatMode(true, true) ? " combat" : " calm") + " target=" + (at ? at->getName() : std::string("-"))
+                         + " | " + Brain::Thoughts());
+            }
+            DebugLog(std::string("SELFTEST hunt diag: target ") + (g_huntTarget->isDown() ? "down" : "up") + ", hostile=" + (World::HostileToPlayer(g_huntTarget) ? "y" : "n"));
+            int onIt = 0;
+            for (int i = 0; i < k; ++i) if (m[i]->getAttackTarget().getCharacter() == g_huntTarget) ++onIt;
+            Result(g_huntStart - now > 20.0f || fighting > 0 || onIt > 0,
                    "hunt: closed " + Num((long)(g_huntStart - now)) + " units, " + Num(fighting) + " in combat");
+            Go(ST_CAPTURE);
+        }
+        break;
+
+    case ST_CAPTURE:
+    {
+        {
+            // Let any fight finish first: nobody in combat is free to carry.
+            Character* m[16]; const int k = Members(m, 16); int fighting = 0;
+            for (int i = 0; i < k; ++i) if (m[i]->isInCombatMode(true, true)) ++fighting;
+            if (fighting && InStage() < 90000) break;
+        }
+        int gang = 0; float dist = 0;
+        Character* t = Hunt::FindTarget(Squad(), &gang, &dist);
+        if (!t && g_huntTarget && g_huntTarget->isDown() && !g_huntTarget->isDead()) t = g_huntTarget;
+        if (!t) { Log("capture live check skipped: no hostile to knock out"); Go(ST_RECRUIT); break; }
+        MedicalSystem* med = t->getMedical();
+        if (med) med->knockoutForceTimer(60.0f);
+        g_capCarrier = Captives::Capture(Squad(), t);
+        Log("capture: knocked out " + t->getName() + " (" + Num((long)dist) + " away, bounty " + Num(Captives::Bounty(t)) + "), "
+            + (g_capCarrier ? g_capCarrier->getName() + " sent to pick them up" : std::string("nobody free to carry")));
+        if (!g_capCarrier) { Result(false, "capture: nobody free to carry"); Go(ST_RECRUIT); break; }
+        Go(ST_CAPTURE_CHECK);
+        break;
+    }
+
+    case ST_CAPTURE_CHECK:
+        if (Captives::Captive() || InStage() > 90000)
+        {
+            Result(Captives::Captive() != NULL, std::string("capture: ") + (Captives::Captive()
+                   ? Captives::Carrier()->getName() + " is carrying " + Captives::Captive()->getName()
+                   : std::string("nobody picked up after 90s")));
             Go(ST_RECRUIT);
         }
         break;

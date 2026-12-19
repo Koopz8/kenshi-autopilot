@@ -17,6 +17,7 @@ namespace Activities
         TRADE,       // sell loot at the shop when resting in town (Trade)
         HUNT,        // pick fights the squad thinks it can win (Hunt)
         SQUADS,      // split a big squad into escorts that follow (Squads)
+        SLAVING,     // carry off knocked-out enemies to sell or turn in (Captives)
         COUNT
     };
 
