@@ -88,10 +88,12 @@
     <ClCompile Include="Autopilot.cpp" />
     <ClCompile Include="Doctrine.cpp" />
     <ClCompile Include="SelfTest.cpp" />
+    <ClCompile Include="Brain.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Doctrine.h" />
     <ClInclude Include="SelfTest.h" />
+    <ClInclude Include="Brain.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

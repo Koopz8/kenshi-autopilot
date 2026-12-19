@@ -3,6 +3,7 @@
 
 #include "SelfTest.h"
 #include "Doctrine.h"
+#include "Brain.h"
 
 #include <Debug.h>
 #include <kenshi/Globals.h>
@@ -12,6 +13,7 @@
 #include <kenshi/Platoon.h>
 #include <kenshi/RootObject.h>
 #include <kenshi/SaveManager.h>
+#include <kenshi/MedicalSystem.h>
 
 #include <fstream>
 #include <string>
@@ -39,6 +41,11 @@ namespace
         ST_PRESET_CHECK,
         ST_DRIFT_BREAK,    // flip a toggle by hand, autopilot must repair it
         ST_DRIFT_CHECK,
+        ST_BRAIN_UNIT,     // Brain::Decide on made-up squads
+        ST_BRAIN_KO,       // knock a member out, the brain must send help
+        ST_BRAIN_KO_CHECK,
+        ST_BRAIN_RETREAT,  // force a retreat, the standing members must move
+        ST_BRAIN_RETREAT_CHECK,
         ST_DONE
     };
 
@@ -52,6 +59,11 @@ namespace
     long        g_ticksAtEnable = 0;
     DWORD       g_tickThread = 0;
     bool        g_threadMoved = false;
+    unsigned    g_issuedBefore = 0;
+    Character*  g_koVictim = NULL;
+    Ogre::Vector3 g_startPos[16];
+    Character*  g_startWho[16];
+    int         g_startN = 0;
 
     const DWORD TITLE_DELAY_MS  = 3000;
     const DWORD WORLD_TIMEOUT_MS = 180000;
@@ -279,6 +291,77 @@ void Frame()
             for (int i = 0; i < n; ++i)
                 if (m[i]->getStandingOrder(MessageForB::M_SET_ORDER_DEFENSIVE_COMBAT)) ++ok;
             Result(n > 0 && ok == n, "drift repaired: " + Num(ok) + "/" + Num(n) + " members blocking again");
+            Go(ST_BRAIN_UNIT);
+        }
+        break;
+
+    case ST_BRAIN_UNIT:
+    {
+        std::string report;
+        const int fails = Brain::UnitTests(report);
+        DebugLog("SELFTEST brain unit cases:\n" + report);
+        Result(fails == 0, "brain decisions on made-up squads: " + Num(fails) + " wrong");
+        Go(ST_BRAIN_KO);
+        break;
+    }
+
+    case ST_BRAIN_KO:
+    {
+        Character* m[16];
+        const int n = Members(m, 16);
+        if (n < 2) { Log("brain KO test skipped, needs 2+ members"); Go(ST_BRAIN_RETREAT); break; }
+        Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_CAREFUL));
+        g_koVictim = m[n - 1];
+        MedicalSystem* med = g_koVictim->getMedical();
+        if (!med) { Result(false, "brain KO test: no medical system"); Go(ST_BRAIN_RETREAT); break; }
+        g_issuedBefore = Brain::IssuedCount();
+        med->knockoutForceTimer(20.0f);
+        Log("brain: knocked out " + g_koVictim->getName() + " for 20s");
+        Go(ST_BRAIN_KO_CHECK);
+        break;
+    }
+
+    case ST_BRAIN_KO_CHECK:
+    {
+        const bool down = g_koVictim && g_koVictim->isDown();
+        const bool acted = Brain::IssuedCount() > g_issuedBefore
+                        && Brain::LastIssued().act == Brain::ACT_PATCH_UP;
+        if (acted || InStage() > 8000)
+        {
+            Result(down, std::string("brain KO test: victim ") + (down ? "is down" : "never went down"));
+            Result(acted, acted ? "brain sent someone to patch up the downed member"
+                                : "brain did nothing about a downed member in 8s");
+            DebugLog("SELFTEST brain says: " + Brain::Thoughts());
+            Go(ST_BRAIN_RETREAT);
+        }
+        break;
+    }
+
+    case ST_BRAIN_RETREAT:
+    {
+        ActivePlatoon* sq = Squad();
+        Character* m[16];
+        g_startN = Members(m, 16);
+        for (int i = 0; i < g_startN; ++i) { g_startWho[i] = m[i]; g_startPos[i] = m[i]->getPosition(); }
+        Brain::ForceRetreat(sq);
+        Go(ST_BRAIN_RETREAT_CHECK);
+        break;
+    }
+
+    case ST_BRAIN_RETREAT_CHECK:
+        if (InStage() > 8000)
+        {
+            int moved = 0, standing = 0;
+            for (int i = 0; i < g_startN; ++i)
+            {
+                if (g_startWho[i]->isDown()) continue;
+                ++standing;
+                if (g_startWho[i]->getPosition().distance(g_startPos[i]) > 10.0f
+                    || g_startWho[i]->isCarryingSomething) ++moved;
+            }
+            Result(standing > 0 && moved == standing,
+                   "brain retreat: " + Num(moved) + "/" + Num(standing) + " standing members fell back");
+            DebugLog("SELFTEST brain says: " + Brain::Thoughts());
             Finish();
         }
         break;

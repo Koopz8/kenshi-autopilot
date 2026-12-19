@@ -197,14 +197,26 @@ If that reads as a real difference, the control surface works and the planner is
 
 | Trait | Effect today (posture) | Effect once the planner lands |
 |---|---|---|
-| **Aggression** | stance, chase, taunt, passive | favours raid / bounty / faction-war milestones |
-| **Caution** | block, evade, keep distance, hold, stealth | favours consolidation and safe routes; sets the retreat threshold |
+| **Aggression** | stance, chase, taunt, passive; holds a losing fight longer | favours raid / bounty / faction-war milestones |
+| **Caution** | block, evade, keep distance, hold, stealth; how early the squad retreats and how far it runs | favours consolidation and safe routes; sets the retreat threshold |
 | **Greed** | *(none yet)* | favours trade, loot and prospecting milestones |
 | **Curiosity** | movement speed | favours travel into unexplored zones |
-| **Loyalty** | *(none yet)* | how far it goes for a downed member |
+| **Loyalty** | 60%+: carries the fallen out of a retreat. 75%+: breaks off mid-fight to revive a downed friend | how far it goes for a downed member |
 | **Improvisation** | *(none yet)* | greedy vs weighted-random milestone choice — the run-uniqueness dial |
 
-Four of these are inert at v2a. That's expected; they're wired to the planner, which doesn't exist yet.
+Greed and Improvisation are still inert. That's expected; they're wired to the planner, which doesn't exist yet.
+
+---
+
+### Squad reflexes (v2b)
+
+On top of posture, a small "brain" runs at the same 2 Hz and narrates what it does in the panel's bottom box:
+
+- **Retreat.** In a fight, once enough of the squad is down, everyone standing falls back away from the enemy. The trigger is about a sixth of the squad down at Careful, about a third at Balanced, and about three fifths at Reckless. A loyal squad carries its worst-off downed member out.
+- **Rescue.** A very loyal squad sends whoever isn't fighting to first-aid a downed friend mid-fight.
+- **Patch up.** Once it's quiet, the brain treats the downed first, then the bleeding. Someone alone treats themself. After a retreat it keeps running for 12 s before stopping to treat anyone.
+
+Its decisions come from `Brain::Decide()`, which is a pure function. The self-test feeds it ten made-up squads and then checks it live: it knocks a member out and expects a squadmate to go to them, then forces a retreat and expects everyone standing to move.
 
 ---
 

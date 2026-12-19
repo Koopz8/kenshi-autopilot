@@ -7,6 +7,7 @@
 
 #include "Doctrine.h"
 #include "SelfTest.h"
+#include "Brain.h"
 
 #include <Debug.h>
 
@@ -53,6 +54,8 @@ namespace
     DWORD g_lastTickMs = 0;
 
     MyGUI::TextBox* g_postureLabel = NULL;
+    MyGUI::TextBox* g_thoughtLabel = NULL;
+    std::string     g_shownThoughts;
     MyGUI::Button*  g_enableButton = NULL;
 
     struct SliderBinding
@@ -143,6 +146,9 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
         {
             g_lastTickMs = now;
             Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
+            Brain::Tick(thisptr);
+            const std::string th = Brain::Thoughts();
+            if (g_thoughtLabel && th != g_shownThoughts) { g_shownThoughts = th; g_thoughtLabel->setCaption(th); }
         }
     }
     return periodicUpdate_orig(thisptr);
@@ -220,28 +226,28 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     {
     MyGUI::Gui* gui = MyGUI::Gui::getInstancePtr();
     MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
-        SKIN_WINDOW, 0.02f, 0.18f, 0.26f, 0.52f,
+        SKIN_WINDOW, 0.02f, 0.14f, 0.26f, 0.66f,
         MyGUI::Align::Default, "Window", "AutopilotDoctrineWindow");
     w->setCaption("Autopilot — Doctrine");
     MyGUI::Widget* client = w->getClientWidget();
 
     step = "sliders";
     g_sliderCount = 0;
-    MakeSlider(client, "Aggression",    &Doctrine::Traits::aggression,    0.03f);
-    MakeSlider(client, "Caution",       &Doctrine::Traits::caution,       0.10f);
-    MakeSlider(client, "Greed",         &Doctrine::Traits::greed,         0.17f);
-    MakeSlider(client, "Curiosity",     &Doctrine::Traits::curiosity,     0.24f);
-    MakeSlider(client, "Loyalty",       &Doctrine::Traits::loyalty,       0.31f);
-    MakeSlider(client, "Improvisation", &Doctrine::Traits::improvisation, 0.38f);
+    MakeSlider(client, "Aggression",    &Doctrine::Traits::aggression,    0.025f);
+    MakeSlider(client, "Caution",       &Doctrine::Traits::caution,       0.08f);
+    MakeSlider(client, "Greed",         &Doctrine::Traits::greed,         0.135f);
+    MakeSlider(client, "Curiosity",     &Doctrine::Traits::curiosity,     0.19f);
+    MakeSlider(client, "Loyalty",       &Doctrine::Traits::loyalty,       0.245f);
+    MakeSlider(client, "Improvisation", &Doctrine::Traits::improvisation, 0.30f);
 
     step = "preset buttons";
     // Presets, two rows of three.
     for (int i = 0; i < Doctrine::PRESET_COUNT; ++i)
     {
         const float x = 0.04f + 0.31f * (i % 3);
-        const float y = 0.48f + 0.075f * (i / 3);
+        const float y = 0.37f + 0.06f * (i / 3);
         MyGUI::Button* b = client->createWidgetReal<MyGUI::Button>(
-            SKIN_BUTTON, x, y, 0.29f, 0.065f, MyGUI::Align::Default);
+            SKIN_BUTTON, x, y, 0.29f, 0.052f, MyGUI::Align::Default);
         b->setCaption(Doctrine::GetPresetName((Doctrine::Preset)i));
         char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
         b->setUserString("preset", idx);
@@ -252,10 +258,16 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     // once the planner exists this is where the FitnessSelector scores go.
     step = "posture label";
     g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(
-        SKIN_TEXT, 0.04f, 0.65f, 0.92f, 0.14f, MyGUI::Align::Default);
+        SKIN_TEXT, 0.04f, 0.50f, 0.92f, 0.10f, MyGUI::Align::Default);
+
+    // What the squad's reflexes are doing, newest line first.
+    step = "thought label";
+    g_thoughtLabel = client->createWidgetReal<MyGUI::TextBox>(
+        SKIN_TEXT, 0.04f, 0.61f, 0.92f, 0.24f, MyGUI::Align::Default);
+    g_thoughtLabel->setCaption(Brain::Thoughts());
 
     g_enableButton = client->createWidgetReal<MyGUI::Button>(
-        SKIN_BUTTON, 0.04f, 0.82f, 0.92f, 0.09f, MyGUI::Align::Default);
+        SKIN_BUTTON, 0.04f, 0.87f, 0.92f, 0.08f, MyGUI::Align::Default);
     g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
 
     step = "readout";
@@ -265,12 +277,12 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     }
     catch (const std::exception& e)
     {
-        g_enableButton = NULL; g_postureLabel = NULL; g_sliderCount = 0;
+        g_enableButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
         ErrorLog(std::string("panel failed at ") + step + ": " + e.what());
     }
     catch (...)
     {
-        g_enableButton = NULL; g_postureLabel = NULL; g_sliderCount = 0;
+        g_enableButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
         ErrorLog(std::string("panel failed at ") + step + " (unknown exception)");
     }
 
@@ -291,5 +303,5 @@ __declspec(dllexport) void startPlugin()
 
     SelfTest::Init();
 
-    DebugLog("Autopilot v2a (doctrine posture) loaded.");
+    DebugLog("Autopilot v2b (posture + squad reflexes) loaded.");
 }
