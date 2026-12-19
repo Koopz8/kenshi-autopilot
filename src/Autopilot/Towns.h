@@ -1,0 +1,28 @@
+// Towns.h - a plain view of the world's towns for Journey.cpp.
+//
+// KenshiLib's Town.h can't be included next to Platoon.h (both define
+// BuildingDesignation), so everything that touches Town lives in Towns.cpp
+// and the rest of the plugin sees only this.
+
+#pragma once
+
+#include <string>
+#include <ogre/OgreVector3.h>
+
+namespace Towns
+{
+    struct Info
+    {
+        void*         id;          // the TownBase*, opaque outside Towns.cpp
+        Ogre::Vector3 pos;
+        bool          discovered;
+        bool          hostile;     // owned by a faction at war with the player
+        int           kind;        // 0 town, 1 village, 2 outpost; others skipped
+        std::string   name;
+    };
+
+    // Fills up to max towns/villages/outposts. Returns how many.
+    int  List(Info* out, int max);
+    bool Position(void* id, Ogre::Vector3& out);
+    std::string Name(void* id);
+}

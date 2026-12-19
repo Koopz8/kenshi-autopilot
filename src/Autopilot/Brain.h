@@ -70,6 +70,14 @@ namespace Brain
     // newest first, joined with newlines.
     std::string Thoughts();
 
+    // True while the reflexes have the squad: fighting, someone down,
+    // committed to a retreat, or an order issued in the last few seconds.
+    // Journey waits while this is set.
+    bool Busy();
+
+    // Add a line to the narration box (Journey uses this too).
+    void Narrate(const std::string& line);
+
     // For the self-test.
     const Decision& LastIssued();
     unsigned        IssuedCount();

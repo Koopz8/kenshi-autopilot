@@ -199,12 +199,12 @@ If that reads as a real difference, the control surface works and the planner is
 |---|---|---|
 | **Aggression** | stance, chase, taunt, passive; holds a losing fight longer | favours raid / bounty / faction-war milestones |
 | **Caution** | block, evade, keep distance, hold, stealth; how early the squad retreats and how far it runs | favours consolidation and safe routes; sets the retreat threshold |
-| **Greed** | *(none yet)* | favours trade, loot and prospecting milestones |
-| **Curiosity** | movement speed | favours travel into unexplored zones |
+| **Greed** | prefers proper towns (shops, bars) as destinations | favours trade, loot and prospecting milestones |
+| **Curiosity** | movement speed; longer trips, and a pull toward places you haven't found yet | favours travel into unexplored zones |
 | **Loyalty** | 60%+: carries the fallen out of a retreat. 75%+: breaks off mid-fight to revive a downed friend | how far it goes for a downed member |
-| **Improvisation** | *(none yet)* | greedy vs weighted-random milestone choice — the run-uniqueness dial |
+| **Improvisation** | 0: always takes the top-scoring destination. 1: rolls among the top five | greedy vs weighted-random milestone choice — the run-uniqueness dial |
 
-Greed and Improvisation are still inert. That's expected; they're wired to the planner, which doesn't exist yet.
+Every trait does something now. That's expected; they're wired to the planner, which doesn't exist yet.
 
 ---
 
@@ -217,6 +217,14 @@ On top of posture, a small "brain" runs at the same 2 Hz and narrates what it do
 - **Patch up.** Once it's quiet, the brain treats the downed first, then the bleeding. Someone alone treats themself. After a retreat it keeps running for 12 s before stopping to treat anyone.
 
 Its decisions come from `Brain::Decide()`, which is a pure function. The self-test feeds it ten made-up squads and then checks it live: it knocks a member out and expects a squadmate to go to them, then forces a retreat and expects everyone standing to move.
+
+### Travel (v1)
+
+The **Travel** button next to the on/off button lets the squad pick a town and walk there on its own. It only picks towns, villages and outposts, never hostile ones, and never the place it just left.
+
+- **Where:** each town is scored on trip length against a comfortable leg for the doctrine (about 18k for Careful, 30k for Balanced, 50k for very curious; squads walk about 40 units a second). Unexplored places get a bonus from Curiosity and a penalty from Caution. Proper towns get a bonus from Greed and Caution. Improvisation decides how much it gambles on a lower-ranked choice.
+- **How:** it re-issues the move every 15 s. If there's been no progress for 45 s it gives up and picks somewhere else. Within 1.5k of the town it counts as arrived, rests 45 s, then moves on.
+- **Reflexes win:** while the brain is busy (a fight, someone down, a retreat, a fresh order) travel waits, then says "Back on the road to ..." and carries on.
 
 ---
 

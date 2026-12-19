@@ -46,12 +46,12 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(KENSHILIB_DEPS_DIR);$(KENSHILIB_DIR)/Include;$(BOOST_INCLUDE_PATH);$(IncludePath);$(KA_COMPAT_INCLUDE)</IncludePath>
+    <IncludePath>$(KENSHILIB_DEPS_DIR);$(KENSHILIB_DIR)/Include;$(KENSHILIB_DIR)/Include/ogre;$(BOOST_INCLUDE_PATH);$(IncludePath);$(KA_COMPAT_INCLUDE)</IncludePath>
     <LibraryPath>$(KENSHILIB_DIR)/Libraries;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(KENSHILIB_DEPS_DIR);$(KENSHILIB_DIR)/Include;$(BOOST_INCLUDE_PATH);$(IncludePath);$(KA_COMPAT_INCLUDE)</IncludePath>
+    <IncludePath>$(KENSHILIB_DEPS_DIR);$(KENSHILIB_DIR)/Include;$(KENSHILIB_DIR)/Include/ogre;$(BOOST_INCLUDE_PATH);$(IncludePath);$(KA_COMPAT_INCLUDE)</IncludePath>
     <LibraryPath>$(KENSHILIB_DIR)/Libraries;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -89,11 +89,15 @@
     <ClCompile Include="Doctrine.cpp" />
     <ClCompile Include="SelfTest.cpp" />
     <ClCompile Include="Brain.cpp" />
+    <ClCompile Include="Journey.cpp" />
+    <ClCompile Include="Towns.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Doctrine.h" />
     <ClInclude Include="SelfTest.h" />
     <ClInclude Include="Brain.h" />
+    <ClInclude Include="Journey.h" />
+    <ClInclude Include="Towns.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

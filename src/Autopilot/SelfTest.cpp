@@ -4,6 +4,7 @@
 #include "SelfTest.h"
 #include "Doctrine.h"
 #include "Brain.h"
+#include "Journey.h"
 
 #include <Debug.h>
 #include <kenshi/Globals.h>
@@ -46,6 +47,8 @@ namespace
         ST_BRAIN_KO_CHECK,
         ST_BRAIN_RETREAT,  // force a retreat, the standing members must move
         ST_BRAIN_RETREAT_CHECK,
+        ST_JOURNEY_WAIT,   // let the reflexes settle down
+        ST_JOURNEY_CHECK,  // a destination is picked and the squad heads for it
         ST_DONE
     };
 
@@ -64,6 +67,7 @@ namespace
     Ogre::Vector3 g_startPos[16];
     Character*  g_startWho[16];
     int         g_startN = 0;
+    float       g_journeyStartDist = -1.0f;
 
     const DWORD TITLE_DELAY_MS  = 3000;
     const DWORD WORLD_TIMEOUT_MS = 180000;
@@ -362,9 +366,47 @@ void Frame()
             Result(standing > 0 && moved == standing,
                    "brain retreat: " + Num(moved) + "/" + Num(standing) + " standing members fell back");
             DebugLog("SELFTEST brain says: " + Brain::Thoughts());
+            Go(ST_JOURNEY_WAIT);
+        }
+        break;
+
+    case ST_JOURNEY_WAIT:
+        if (!Brain::Busy() || InStage() > 40000)
+        {
+            std::string report;
+            const int fails = Journey::UnitTests(report);
+            DebugLog("SELFTEST journey unit cases:\n" + report);
+            Result(fails == 0, "journey scoring on made-up towns: " + Num(fails) + " wrong");
+            if (Brain::Busy()) Log("journey: brain still busy after 40s, testing anyway");
+            Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
+            Journey::SetEnabled(true);
+            Journey::ForceNewDestination();
+            g_journeyStartDist = -1.0f;
+            Go(ST_JOURNEY_CHECK);
+        }
+        break;
+
+    case ST_JOURNEY_CHECK:
+    {
+        const float d = Journey::DistanceToDestination(Squad());
+        if (g_journeyStartDist < 0.0f && Journey::Destination() && d > 0.0f)
+        {
+            g_journeyStartDist = d;
+            Log("journey: heading to " + Journey::DestinationName() + ", " + Num((long)d) + " away");
+        }
+        if (InStage() > 15000)
+        {
+            Result(Journey::Destination() != NULL, "journey picked a destination: " +
+                   (Journey::Destination() ? Journey::DestinationName() : std::string("none")));
+            const float gained = g_journeyStartDist - d;
+            Result(g_journeyStartDist > 0.0f && gained > 20.0f,
+                   "journey: squad closed " + Num((long)gained) + " units on it in 15s");
+            DebugLog("SELFTEST status: " + Journey::Status() + " | " + Brain::Thoughts());
+            Journey::SetEnabled(false);
             Finish();
         }
         break;
+    }
 
     default:
         break;

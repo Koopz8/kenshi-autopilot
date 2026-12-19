@@ -38,6 +38,9 @@ namespace
     DWORD  g_retreatUntil = 0;
     const DWORD RETREAT_COMMIT_MS = 12000;
     bool   g_wasInCombat = false;
+    bool   g_busy = false;
+    DWORD  g_lastIssueAt = 0;
+    const DWORD BUSY_AFTER_ISSUE_MS = 8000;
 
     void Think(const std::string& line)
     {
@@ -300,10 +303,18 @@ void Tick(ActivePlatoon* squad)
     if (!combat) g_retreating = false;
     g_wasInCombat = combat;
 
+    const DWORD now = GetTickCount();
+    {
+        bool anyDown = false;
+        for (int i = 0; i < v.n; ++i) if (v.m[i].down && !v.m[i].dead) anyDown = true;
+        g_busy = combat || anyDown
+              || (long)(g_retreatUntil - now) > 0
+              || (g_lastIssueAt && now - g_lastIssueAt < BUSY_AFTER_ISSUE_MS);
+    }
+
     const Decision d = Decide(v, t);
     if (d.act == ACT_NONE) return;
 
-    const DWORD now = GetTickCount();
     if (d.act == ACT_PATCH_UP && (long)(g_retreatUntil - now) > 0) return;   // still running
     if (d.act == g_prevAct && d.actor == g_prevActor && d.subject == g_prevSubject
         && now - g_prevAt < REPEAT_MS)
@@ -319,6 +330,8 @@ void Tick(ActivePlatoon* squad)
     }
     g_last = d;
     ++g_issued;
+    g_lastIssueAt = now;
+    g_busy = true;
 }
 
 std::string Thoughts()
@@ -333,6 +346,8 @@ std::string Thoughts()
 }
 
 const Decision& LastIssued()  { return g_last; }
+bool Busy() { return g_busy; }
+void Narrate(const std::string& line) { Think(line); }
 unsigned        IssuedCount() { return g_issued; }
 
 void ForceRetreat(ActivePlatoon* squad)
@@ -340,6 +355,7 @@ void ForceRetreat(ActivePlatoon* squad)
     if (!squad) return;
     IssueRetreat(squad, Sense(squad), Doctrine::Current());
     g_retreating = true;
+    g_busy = true;
     g_retreatUntil = GetTickCount() + RETREAT_COMMIT_MS;
 }
 

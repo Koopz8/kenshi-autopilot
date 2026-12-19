@@ -8,6 +8,7 @@
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
+#include "Journey.h"
 
 #include <Debug.h>
 
@@ -57,6 +58,13 @@ namespace
     MyGUI::TextBox* g_thoughtLabel = NULL;
     std::string     g_shownThoughts;
     MyGUI::Button*  g_enableButton = NULL;
+    MyGUI::Button*  g_travelButton = NULL;
+    std::string     g_shownStatus;
+
+    std::string StatusText()
+    {
+        return Doctrine::CurrentPosture().describe() + "\n" + Journey::Status();
+    }
 
     struct SliderBinding
     {
@@ -71,7 +79,12 @@ namespace
     void RefreshReadout()
     {
         if (g_postureLabel)
-            g_postureLabel->setCaption(Doctrine::CurrentPosture().describe());
+        {
+            g_shownStatus = StatusText();
+            g_postureLabel->setCaption(g_shownStatus);
+        }
+        if (g_travelButton)
+            g_travelButton->setCaption(Journey::Enabled() ? "Travel: ON" : "Travel: OFF");
 
         for (int i = 0; i < g_sliderCount; ++i)
         {
@@ -118,6 +131,12 @@ namespace
         ApplyPresetToUI(Doctrine::GetPreset((Doctrine::Preset)atoi(s.c_str())));
     }
 
+    void OnToggleTravel(MyGUI::WidgetPtr)
+    {
+        Journey::SetEnabled(!Journey::Enabled());
+        RefreshReadout();
+    }
+
     void OnToggleEnabled(MyGUI::WidgetPtr)
     {
         g_enabled = !g_enabled;
@@ -147,6 +166,9 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             g_lastTickMs = now;
             Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
             Brain::Tick(thisptr);
+            Journey::Tick(thisptr, Brain::Busy());
+            const std::string st = StatusText();
+            if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();
             if (g_thoughtLabel && th != g_shownThoughts) { g_shownThoughts = th; g_thoughtLabel->setCaption(th); }
         }
@@ -267,8 +289,13 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     g_thoughtLabel->setCaption(Brain::Thoughts());
 
     g_enableButton = client->createWidgetReal<MyGUI::Button>(
-        SKIN_BUTTON, 0.04f, 0.87f, 0.92f, 0.08f, MyGUI::Align::Default);
+        SKIN_BUTTON, 0.04f, 0.87f, 0.55f, 0.08f, MyGUI::Align::Default);
     g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
+
+    step = "travel button";
+    g_travelButton = client->createWidgetReal<MyGUI::Button>(
+        SKIN_BUTTON, 0.61f, 0.87f, 0.35f, 0.08f, MyGUI::Align::Default);
+    g_travelButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleTravel);
 
     step = "readout";
     Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
@@ -277,12 +304,12 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     }
     catch (const std::exception& e)
     {
-        g_enableButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
+        g_enableButton = NULL; g_travelButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
         ErrorLog(std::string("panel failed at ") + step + ": " + e.what());
     }
     catch (...)
     {
-        g_enableButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
+        g_enableButton = NULL; g_travelButton = NULL; g_postureLabel = NULL; g_thoughtLabel = NULL; g_sliderCount = 0;
         ErrorLog(std::string("panel failed at ") + step + " (unknown exception)");
     }
 
@@ -303,5 +330,5 @@ __declspec(dllexport) void startPlugin()
 
     SelfTest::Init();
 
-    DebugLog("Autopilot v2b (posture + squad reflexes) loaded.");
+    DebugLog("Autopilot v2c (posture, reflexes, travel) loaded.");
 }
