@@ -1,6 +1,7 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Director.h"
 #include "Chronicle.h"
 #include "SelfTest.h"
 #include "Doctrine.h"
@@ -178,6 +179,11 @@ namespace
 
     void Finish()
     {
+        if (!g_surveyOnly)
+        {
+            const std::string shot = Director::Shot();
+            Result(!shot.empty() && Director::Focus() != NULL, "follow camera picked a shot: " + (shot.empty() ? std::string("none") : shot));
+        }
         Autopilot_SetEnabled(false);
         Log("DONE pass=" + Num(g_pass) + " fail=" + Num(g_fail));
         Go(ST_DONE);

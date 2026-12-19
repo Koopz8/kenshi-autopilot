@@ -98,6 +98,7 @@
     <ClCompile Include="Hunt.cpp" />
     <ClCompile Include="Squads.cpp" />
     <ClCompile Include="Chronicle.cpp" />
+    <ClCompile Include="Director.cpp" />
     <ClCompile Include="Captives.cpp" />
     <ClCompile Include="Base.cpp" />
     <ClCompile Include="Money.cpp" />
@@ -115,6 +116,7 @@
     <ClInclude Include="Hunt.h" />
     <ClInclude Include="Squads.h" />
     <ClInclude Include="Chronicle.h" />
+    <ClInclude Include="Director.h" />
     <ClInclude Include="Captives.h" />
     <ClInclude Include="Base.h" />
     <ClInclude Include="Money.h" />

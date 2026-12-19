@@ -6,6 +6,7 @@
 // different. If that doesn't feel real, nothing built on top of it will.
 
 #include "Chronicle.h"
+#include "Director.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -73,7 +74,8 @@ namespace
 
     std::string StatusText()
     {
-        return Doctrine::CurrentPosture().describe() + "\n" + Journey::Status();
+        const std::string shot = Director::Shot();
+        return Doctrine::CurrentPosture().describe() + "\n" + Journey::Status() + (shot.empty() ? std::string() : "\n" + shot);
     }
 
     struct SliderBinding
@@ -171,6 +173,7 @@ namespace
     {
         g_enabled = !g_enabled;
         if (g_enabled) Chronicle::StartSession("Autopilot engaged");
+        else Director::Stop();
         DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
         RefreshReadout();
     }
@@ -220,6 +223,7 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy() || Hunt::Busy() || Captives::Busy());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Chronicle::Tick(thisptr);
+            Director::Tick(thisptr);
             if (g_chronicleLabel)
             {
                 const std::string ch = Chronicle::Tally() + "\n\n" + Chronicle::Recent(9);
@@ -241,6 +245,7 @@ void Autopilot_SetEnabled(bool on)
     g_enabled = on;
     DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
     if (g_enabled) Chronicle::StartSession("Autopilot engaged");
+    else Director::Stop();
     RefreshReadout();
 }
 bool Autopilot_PanelBuilt() { return g_enableButton != NULL; }

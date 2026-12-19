@@ -18,6 +18,7 @@ namespace Activities
         HUNT,        // pick fights the squad thinks it can win (Hunt)
         SQUADS,      // split a big squad into escorts that follow (Squads)
         SLAVING,     // carry off knocked-out enemies to sell or turn in (Captives)
+        CAMERA,      // the camera follows whoever is doing something interesting (Director)
         COUNT
     };
 
