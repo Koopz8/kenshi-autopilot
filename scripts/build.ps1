@@ -91,13 +91,28 @@ $projects = @(
     @{ Name = 'Autopilot';     Mod = 'Autopilot'     }
 )
 
+# Without a full VS2010 install (only the Windows SDK 7.1 compilers), the v100
+# toolset can't find VSInstallDir or WindowsSdkDir in the registry: cl.exe then
+# dies with 0xC0000135 (mspdb100.dll not found) and Windows.h is missing. Pass
+# both explicitly. Harmless when VS2010 is fully installed.
+$vs10 = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $cl)))
+$sdk  = @(
+    "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows\v7.0A",
+    "${env:ProgramFiles}\Microsoft SDKs\Windows\v7.1",
+    "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows\v7.1"
+) | Where-Object { Test-Path (Join-Path $_ 'Include\Windows.h') } | Select-Object -First 1
+$extra = @("/p:VSInstallDir=$vs10\\")
+# Fallback headers the SDK 7.1 compilers forget to install; last on the include path.
+$extra += "/p:KA_COMPAT_INCLUDE=" + (Join-Path $root 'tools\compat-sdk71')
+if ($sdk) { $extra += "/p:WindowsSdkDir=$sdk\\" } else { Warn "No Windows SDK 7.0A/7.1 found - Windows.h may be missing" }
+
 $built = @()
 foreach ($p in $projects) {
     $proj = Join-Path $root "src\$($p.Name)\$($p.Name).vcxproj"
     Say ""
     Say "   --- $($p.Name) ---"
 
-    & $msbuild $proj /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo
+    & $msbuild $proj /p:Configuration=Release /p:Platform=x64 @extra /v:minimal /nologo
 
     if ($LASTEXITCODE -ne 0) {
         Fail @"

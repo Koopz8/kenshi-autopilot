@@ -217,7 +217,7 @@ KenshiLib couldn't resolve the address. Usually a KenshiLib version that predate
 Almost always the wrong compiler. Rebuild with the VC++ 2010 x64 toolset in RELEASE.
 
 **The panel doesn't appear, but the plugin logs that it loaded**
-A MyGUI skin name is wrong. `Kenshi_WindowCX` and `Kenshi_Button1` are confirmed from the KillButton example; `Kenshi_ScrollBarH` and `Kenshi_TextBox` in `Autopilot.cpp` are **inferred and unverified**. MyGUI throws on a missing skin rather than failing quietly, so check the game's skin XML and correct the constants at the top of `Autopilot.cpp`.
+A MyGUI skin name is wrong. All four skins in `Autopilot.cpp` (`Kenshi_WindowCX`, `Kenshi_Button1`, `Kenshi_ScrollBarH`, `Kenshi_TextboxStandardText`) exist in `data/gui/templates/kenshi_templates.xml`. If one is renamed by a game update, check that file and correct the constants at the top of `Autopilot.cpp`.
 
 **Probe buttons log an error about selecting a squad**
 No player squad is active, or it has fewer than 3 members. `Q5 Order unselected` specifically needs 3+.

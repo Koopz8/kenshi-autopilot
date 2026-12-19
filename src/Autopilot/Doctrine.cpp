@@ -14,7 +14,11 @@ namespace Doctrine
 namespace
 {
     Traits  g_traits;
-    Posture g_posture;
+    // Derived from the default traits up front. Without this, the startup call
+    // SetTraits(Balanced) matches the default traits, returns early, and the
+    // squad gets a zeroed posture (speed/stance/range enum 0) until the first
+    // slider move.
+    Posture g_posture = DerivePosture(g_traits);
     bool    g_dirty = true;
 
     // Last posture we successfully applied, per character. Selections have no
@@ -182,10 +186,14 @@ void ApplyPostureToSquad(ActivePlatoon* squad, const Posture& p)
     lektor<RootObject*>* things = squad->getThings();
     if (!things) return;
 
-    for (int i = 0; i < things->size(); ++i)
+    for (int i = 0; i < (int)things->size(); ++i)
     {
-        Character* c = dynamic_cast<Character*>((*things)[i]);
-        if (!c) continue;
+        // The engine's own type tag, not dynamic_cast: the plugin's RTTI for
+        // Character is not the game's, so dynamic_cast across the boundary is
+        // not something to rely on.
+        RootObject* o = (*things)[i];
+        if (!o || o->getDataType() != CHARACTER) continue;
+        Character* c = static_cast<Character*>(o);
 
         // Downed, imprisoned or shackled characters cannot take orders; skip
         // them rather than burning calls, and drop the cache so posture is

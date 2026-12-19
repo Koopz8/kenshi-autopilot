@@ -1,4 +1,4 @@
-// DoctrineProbe.cpp — a throwaway KenshiLib plugin that settles the open questions
+﻿// DoctrineProbe.cpp â€” a throwaway KenshiLib plugin that settles the open questions
 // blocking v1 of the autopilot. Shaped after KillButton; build with the VC++ 2010
 // x64 toolchain, drop the DLL in a .mod folder alongside:
 //     RE_Kenshi.json  ->  { "Plugins": [ "DoctrineProbe.dll" ] }
@@ -34,6 +34,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+// VC++ 2010's std::to_string only has long long / unsigned long long / long
+// double overloads, so an int or float argument is ambiguous. Use this instead.
+template<typename T> static std::string Str(T v) { std::ostringstream o; o << v; return o.str(); }
+
 static const char* PRIORITY_NAMES[] = {
     "TP_JUST_ACTION", "TP_FLUFF", "TP_NON_URGENT", "TP_URGENT", "TP_OBEDIENCE"
 };
@@ -55,8 +59,10 @@ static Character* SquadMember(int index)
     ActivePlatoon* squad = PlayerSquad();
     if (!squad) return NULL;
     lektor<RootObject*>* things = squad->getThings();
-    if (!things || index >= things->size()) return NULL;
-    return dynamic_cast<Character*>((*things)[index]);
+    if (!things || index < 0 || index >= (int)things->size()) return NULL;
+    RootObject* o = (*things)[index];
+    if (!o || o->getDataType() != CHARACTER) return NULL;   // engine type tag, not RTTI
+    return static_cast<Character*>(o);
 }
 
 // Dump every permajob slot on a character: slot, TaskType, priority tier, weight.
@@ -80,7 +86,7 @@ static void DumpJobs(Character* c, const std::string& tag)
 }
 
 // ---------------------------------------------------------------------------
-// Q8 + Q9 — does a written weight/priority survive, and what do the three
+// Q8 + Q9 â€” does a written weight/priority survive, and what do the three
 // entry points actually produce?
 // ---------------------------------------------------------------------------
 
@@ -98,7 +104,7 @@ void Probe_IssueThree(MyGUI::WidgetPtr)
     c->clearPermajobs();
     DumpJobs(c, "baseline after clearPermajobs");
 
-    // addGoal — AI-level goal, no location
+    // addGoal â€” AI-level goal, no location
     c->addGoal(REST, NULL);
     DumpJobs(c, "after addGoal(REST)");
 
@@ -124,13 +130,13 @@ void Probe_WriteWeight(MyGUI::WidgetPtr)
         return;
     }
 
-    // const_cast is the whole point of the experiment — we want to know whether
+    // const_cast is the whole point of the experiment â€” we want to know whether
     // the engine treats these fields as inputs or as scratch space.
     Tasker* t = const_cast<Tasker*>(c->getPermajobData(0));
     if (!t) return;
 
     DebugLog("=== Q8: writing weight/priority directly ===");
-    DebugLog("before: weight=" + std::to_string(t->weight)
+    DebugLog("before: weight=" + Str(t->weight)
              + " priority=" + PriorityName(t->priority));
 
     t->weight   = 999.0f;
@@ -140,7 +146,7 @@ void Probe_WriteWeight(MyGUI::WidgetPtr)
     g_writtenWeight   = t->weight;
     g_writtenPriority = t->priority;
 
-    DebugLog("wrote: weight=999 priority=TP_OBEDIENCE — now let the sim run a "
+    DebugLog("wrote: weight=999 priority=TP_OBEDIENCE â€” now let the sim run a "
              "few seconds and press 'Recheck'.");
 }
 
@@ -152,7 +158,7 @@ void Probe_Recheck(MyGUI::WidgetPtr)
     const bool priorityHeld = (g_watched->priority == g_writtenPriority);
 
     DebugLog(std::string("=== Q8 RESULT ===")
-        + "\n  weight   now " + std::to_string(g_watched->weight)
+        + "\n  weight   now " + Str(g_watched->weight)
         + (weightHeld   ? "  HELD"      : "  CLOBBERED -> weight is an output, not an input")
         + "\n  priority now " + PriorityName(g_watched->priority)
         + (priorityHeld ? "  HELD"      : "  CLOBBERED -> set it via entry point instead"));
@@ -163,7 +169,7 @@ void Probe_Recheck(MyGUI::WidgetPtr)
 }
 
 // ---------------------------------------------------------------------------
-// Q5 — order a character the player has not selected
+// Q5 â€” order a character the player has not selected
 // ---------------------------------------------------------------------------
 
 void Probe_OrderUnselected(MyGUI::WidgetPtr)
@@ -172,14 +178,14 @@ void Probe_OrderUnselected(MyGUI::WidgetPtr)
     if (!squad) { ErrorLog("probe: no active platoon"); return; }
 
     DebugLog("=== Q5: ordering an unselected character ===");
-    DebugLog("squad size = " + std::to_string(squad->getSquadSize()));
+    DebugLog("squad size = " + Str(squad->getSquadSize()));
 
-    // Roster WITHOUT the selection filter — the flag the engine itself exposes.
+    // Roster WITHOUT the selection filter â€” the flag the engine itself exposes.
     lektor<RootObject*> all, selectedOnly;
     squad->getSelectedObjects(all,          (itemType)0, false);
     squad->getSelectedObjects(selectedOnly, (itemType)0, true);
-    DebugLog("getSelectedObjects(selectedOnly=false) -> " + std::to_string(all.size())
-           + " ; (selectedOnly=true) -> " + std::to_string(selectedOnly.size()));
+    DebugLog("getSelectedObjects(selectedOnly=false) -> " + Str(all.size())
+           + " ; (selectedOnly=true) -> " + Str(selectedOnly.size()));
 
     // Pick the LAST member and order it without touching selection at all.
     Character* victim = SquadMember(squad->getSquadSize() - 1);
@@ -198,11 +204,11 @@ void Probe_OrderUnselected(MyGUI::WidgetPtr)
     DumpJobs(victim, "unselected target after addOrder");
 
     DebugLog("Watch the game: if that character walks and the selection is "
-             "unchanged, Q5 is answered — selection is a UI filter, not a gate.");
+             "unchanged, Q5 is answered â€” selection is a UI filter, not a gate.");
 }
 
 // ---------------------------------------------------------------------------
-// Q1 — is ActivePlatoon::periodicUpdate a usable tactical clock?
+// Q1 â€” is ActivePlatoon::periodicUpdate a usable tactical clock?
 // ---------------------------------------------------------------------------
 
 static int   g_tickCount = 0;
@@ -226,8 +232,8 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
         {
             DWORD elapsed = GetTickCount() - g_firstTickMs;
             float hz = elapsed ? (1000.0f * g_tickCount / elapsed) : 0.0f;
-            DebugLog("periodicUpdate: " + std::to_string(g_tickCount) + " ticks, "
-                   + std::to_string(hz) + " Hz, thread " + std::to_string(g_probeThread)
+            DebugLog("periodicUpdate: " + Str(g_tickCount) + " ticks, "
+                   + Str(hz) + " Hz, thread " + Str(g_probeThread)
                    + (g_probeThread == GetCurrentThreadId() ? "" : " *** THREAD CHANGED ***")
                    + ", squadDown=" + (thisptr->isWholeSquadDown(0) ? "y" : "n")
                    + ", anyCaptured=" + (thisptr->isAnyoneCaptured() ? "y" : "n")
@@ -278,7 +284,7 @@ __declspec(dllexport) void startPlugin()
         ErrorLog("DoctrineProbe: could not hook TitleScreen");
 
     if (KenshiLib::SUCCESS != KenshiLib::AddHook(
-            KenshiLib::GetRealAddress(&ActivePlatoon::periodicUpdate),
+            KenshiLib::GetRealAddress(&ActivePlatoon::_NV_periodicUpdate),
             periodicUpdate_hook, &periodicUpdate_orig))
         ErrorLog("DoctrineProbe: could not hook ActivePlatoon::periodicUpdate");
 

@@ -6,6 +6,7 @@
 // different. If that doesn't feel real, nothing built on top of it will.
 
 #include "Doctrine.h"
+#include "SelfTest.h"
 
 #include <Debug.h>
 
@@ -30,14 +31,15 @@
 
 namespace
 {
-    // Kenshi skin names. KillButton confirms Kenshi_WindowCX and Kenshi_Button1;
-    // the others are inferred and should be checked against the game's skin XML.
+    // Kenshi skin names, all checked against data/gui/templates/kenshi_templates.xml.
+    // (Kenshi_TextBox does not exist there; Kenshi_TextboxStandardText is the plain
+    // dark-text label the game uses.)
     // MyGUI falls back loudly (a missing skin throws) rather than silently, so a
     // wrong name here shows up immediately at startup rather than as a blank panel.
     const char* SKIN_WINDOW = "Kenshi_WindowCX";
     const char* SKIN_BUTTON = "Kenshi_Button1";
     const char* SKIN_SCROLL = "Kenshi_ScrollBarH";
-    const char* SKIN_TEXT   = "Kenshi_TextBox";
+    const char* SKIN_TEXT   = "Kenshi_TextboxStandardText";
 
     // NOTE: Kenshi's own MyGUI::Slider wrapper (kenshi/gui/MyGUI_Slider.h) is
     // reconstructed for LAYOUT ONLY — every one of its methods is no_addr, so a
@@ -131,6 +133,8 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
 {
     if (g_enabled && thisptr && thisptr->isPlayer)
     {
+        SelfTest::NoteTick();
+
         // periodicUpdate's own cadence is not contractually 2 Hz, so gate on
         // wall time rather than trusting the call rate. The probe will tell us
         // the real rate; until then this is the safe assumption.
@@ -142,6 +146,27 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
         }
     }
     return periodicUpdate_orig(thisptr);
+}
+
+// Hooks for SelfTest.cpp.
+void Autopilot_SetEnabled(bool on)
+{
+    if (on == g_enabled) return;
+    g_enabled = on;
+    DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
+    RefreshReadout();
+}
+bool Autopilot_PanelBuilt() { return g_enableButton != NULL; }
+
+// ---------------------------------------------------------------------------
+// Frame clock - only used to drive the self-test. Runs from the title screen on.
+// ---------------------------------------------------------------------------
+
+void (*mainLoop_orig)(GameWorld*, float) = NULL;
+void mainLoop_hook(GameWorld* thisptr, float time)
+{
+    mainLoop_orig(thisptr, time);
+    if (SelfTest::Active()) SelfTest::Frame();
 }
 
 // ---------------------------------------------------------------------------
@@ -225,9 +250,15 @@ __declspec(dllexport) void startPlugin()
         ErrorLog("Autopilot: could not hook TitleScreen");
 
     if (KenshiLib::SUCCESS != KenshiLib::AddHook(
-            KenshiLib::GetRealAddress(&ActivePlatoon::periodicUpdate),
+            KenshiLib::GetRealAddress(&ActivePlatoon::_NV_periodicUpdate),
             periodicUpdate_hook, &periodicUpdate_orig))
         ErrorLog("Autopilot: could not hook ActivePlatoon::periodicUpdate");
+
+    SelfTest::Init();
+    if (SelfTest::Active() && KenshiLib::SUCCESS != KenshiLib::AddHook(
+            KenshiLib::GetRealAddress(&GameWorld::_NV_mainLoop_GPUSensitiveStuff),
+            mainLoop_hook, &mainLoop_orig))
+        ErrorLog("Autopilot: could not hook GameWorld::mainLoop_GPUSensitiveStuff (self-test can't run)");
 
     DebugLog("Autopilot v2a (doctrine posture) loaded.");
 }

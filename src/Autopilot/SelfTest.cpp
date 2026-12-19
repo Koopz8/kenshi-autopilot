@@ -1,0 +1,259 @@
+// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
+// range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
+
+#include "SelfTest.h"
+#include "Doctrine.h"
+
+#include <Debug.h>
+#include <kenshi/Globals.h>
+#include <kenshi/GameWorld.h>
+#include <kenshi/PlayerInterface.h>
+#include <kenshi/Character.h>
+#include <kenshi/Platoon.h>
+#include <kenshi/RootObject.h>
+#include <kenshi/SaveManager.h>
+
+#include <fstream>
+#include <string>
+#include <cstdio>
+
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+
+// Owned by Autopilot.cpp.
+void Autopilot_SetEnabled(bool on);
+bool Autopilot_PanelBuilt();
+
+namespace SelfTest
+{
+namespace
+{
+    enum Stage
+    {
+        ST_OFF,
+        ST_WAIT_TITLE,     // panel built => title screen is up
+        ST_WAIT_WORLD,     // load requested, waiting for a player squad
+        ST_SETTLE,         // squad exists, let the world finish loading
+        ST_PRESET_APPLY,
+        ST_PRESET_CHECK,
+        ST_DRIFT_BREAK,    // flip a toggle by hand, autopilot must repair it
+        ST_DRIFT_CHECK,
+        ST_DONE
+    };
+
+    Stage       g_stage = ST_OFF;
+    std::string g_save;
+    DWORD       g_stageStart = 0;
+    int         g_preset = 0;
+    int         g_pass = 0, g_fail = 0;
+    volatile long g_ticks = 0;
+    long        g_ticksAtEnable = 0;
+    DWORD       g_tickThread = 0;
+    bool        g_threadMoved = false;
+
+    const DWORD TITLE_DELAY_MS  = 3000;
+    const DWORD WORLD_TIMEOUT_MS = 180000;
+    const DWORD SETTLE_MS       = 8000;
+    const DWORD APPLY_WAIT_MS   = 1500;
+    const DWORD DRIFT_WAIT_MS   = 2500;   // > 2 autopilot ticks at 2 Hz
+
+    void Log(const std::string& s) { DebugLog("SELFTEST " + s); }
+
+    void Result(bool ok, const std::string& what)
+    {
+        if (ok) ++g_pass; else ++g_fail;
+        Log(std::string(ok ? "PASS " : "FAIL ") + what);
+    }
+
+    std::string Num(long v) { char b[32]; sprintf_s(b, sizeof(b), "%ld", v); return b; }
+
+    void Go(Stage s) { g_stage = s; g_stageStart = GetTickCount(); }
+    DWORD InStage()  { return GetTickCount() - g_stageStart; }
+
+    ActivePlatoon* Squad()
+    {
+        if (!ou || !ou->player) return NULL;
+        RootObjectContainer* c = ou->player->getCurrentActivePlatoon();
+        return c ? static_cast<ActivePlatoon*>(c) : NULL;
+    }
+
+    // Every squad member that can take orders right now.
+    int Members(Character** out, int max)
+    {
+        ActivePlatoon* sq = Squad();
+        if (!sq) return 0;
+        lektor<RootObject*>* things = sq->getThings();
+        if (!things) return 0;
+        int n = 0;
+        for (int i = 0; i < (int)things->size() && n < max; ++i)
+        {
+            RootObject* o = (*things)[i];
+            if (!o || o->getDataType() != CHARACTER) continue;
+            Character* c = static_cast<Character*>(o);
+            if (!c->canTakePlayerOrdersAtThisTime()) continue;
+            out[n++] = c;
+        }
+        return n;
+    }
+
+    // Compare the readable (post-marker) toggles against the posture.
+    // Selections have no getter, so they cannot be checked from here.
+    std::string Mismatch(Character* c, const Doctrine::Posture& p)
+    {
+        std::string bad;
+        struct { MessageForB::StandingOrder o; bool want; const char* name; } t[] = {
+            { MessageForB::M_SET_ORDER_DEFENSIVE_COMBAT, p.block,   "block"   },
+            { MessageForB::M_SET_ORDER_HOLD,             p.hold,    "hold"    },
+            { MessageForB::M_SET_ORDER_PASSIVE,          p.passive, "passive" },
+            { MessageForB::M_SET_ORDER_TAUNT,            p.taunt,   "taunt"   },
+            { MessageForB::M_SET_ORDER_CHASE,            p.chase,   "chase"   },
+        };
+        for (int i = 0; i < 5; ++i)
+        {
+            const bool got = c->getStandingOrder(t[i].o);
+            if (got != t[i].want)
+                bad += std::string(bad.empty() ? "" : ", ") + t[i].name
+                     + (t[i].want ? " wanted on" : " wanted off");
+        }
+        return bad;
+    }
+
+    void Finish()
+    {
+        Autopilot_SetEnabled(false);
+        Log("DONE pass=" + Num(g_pass) + " fail=" + Num(g_fail));
+        Go(ST_DONE);
+    }
+}
+
+void Init()
+{
+    std::ifstream f("autopilot_selftest.txt");
+    if (!f) return;
+    std::getline(f, g_save);
+    while (!g_save.empty() && (g_save[g_save.size()-1] == '\r' || g_save[g_save.size()-1] == ' '))
+        g_save.erase(g_save.size()-1);
+    if (g_save.empty()) { ErrorLog("SELFTEST autopilot_selftest.txt is empty, need a save name"); return; }
+    Log("armed, save '" + g_save + "'");
+    Go(ST_WAIT_TITLE);
+}
+
+bool Active() { return g_stage != ST_OFF && g_stage != ST_DONE; }
+
+void NoteTick()
+{
+    InterlockedIncrement(&g_ticks);
+    const DWORD t = GetCurrentThreadId();
+    if (!g_tickThread) g_tickThread = t;
+    else if (t != g_tickThread) g_threadMoved = true;
+}
+
+void Frame()
+{
+    switch (g_stage)
+    {
+    case ST_WAIT_TITLE:
+        if (Autopilot_PanelBuilt() && InStage() > TITLE_DELAY_MS)
+        {
+            Result(true, "panel built at title screen");
+            SaveManager* sm = SaveManager::getSingleton();
+            if (!sm) { Result(false, "no SaveManager"); Finish(); break; }
+            Log("loading save '" + g_save + "'");
+            sm->load(g_save);
+            Go(ST_WAIT_WORLD);
+        }
+        break;
+
+    case ST_WAIT_WORLD:
+        if (Squad())
+        {
+            Character* m[16];
+            if (Members(m, 16) > 0) { Result(true, "save loaded, player squad found"); Go(ST_SETTLE); }
+        }
+        else if (InStage() > WORLD_TIMEOUT_MS)
+        {
+            Result(false, "no player squad " + Num(WORLD_TIMEOUT_MS / 1000) + "s after loading '" + g_save + "'");
+            Finish();
+        }
+        break;
+
+    case ST_SETTLE:
+        if (InStage() > SETTLE_MS)
+        {
+            Character* m[16];
+            const int n = Members(m, 16);
+            Log("squad has " + Num(n) + " member(s) that can take orders");
+            g_preset = 0;
+            g_ticksAtEnable = g_ticks;
+            Autopilot_SetEnabled(true);
+            Go(ST_PRESET_APPLY);
+        }
+        break;
+
+    case ST_PRESET_APPLY:
+        Doctrine::SetTraits(Doctrine::GetPreset((Doctrine::Preset)g_preset));
+        Go(ST_PRESET_CHECK);
+        break;
+
+    case ST_PRESET_CHECK:
+        if (InStage() > APPLY_WAIT_MS)
+        {
+            const Doctrine::Posture& p = Doctrine::CurrentPosture();
+            Character* m[16];
+            const int n = Members(m, 16);
+            int ok = 0;
+            std::string detail;
+            for (int i = 0; i < n; ++i)
+            {
+                const std::string bad = Mismatch(m[i], p);
+                if (bad.empty()) ++ok;
+                else detail += " [member " + Num(i) + ": " + bad + "]";
+            }
+            Result(n > 0 && ok == n,
+                   std::string("preset ") + Doctrine::GetPresetName((Doctrine::Preset)g_preset)
+                   + " -> " + p.describe() + ": " + Num(ok) + "/" + Num(n) + " members match" + detail);
+
+            if (++g_preset < Doctrine::PRESET_COUNT) Go(ST_PRESET_APPLY);
+            else
+            {
+                const long ticks = g_ticks - g_ticksAtEnable;
+                Result(ticks > 0, "periodicUpdate ran " + Num(ticks) + " player-squad ticks while enabled");
+                Result(!g_threadMoved, g_threadMoved ? "periodicUpdate moved between threads"
+                                                     : "periodicUpdate stayed on one thread");
+                Go(ST_DRIFT_BREAK);
+            }
+        }
+        break;
+
+    case ST_DRIFT_BREAK:
+    {
+        // Careful preset blocks; turn block off by hand on everyone.
+        Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_CAREFUL));
+        Character* m[16];
+        const int n = Members(m, 16);
+        for (int i = 0; i < n; ++i)
+            m[i]->setStandingOrder(MessageForB::M_SET_ORDER_DEFENSIVE_COMBAT, false);
+        Log("drift: turned block off by hand on " + Num(n) + " member(s)");
+        Go(ST_DRIFT_CHECK);
+        break;
+    }
+
+    case ST_DRIFT_CHECK:
+        if (InStage() > DRIFT_WAIT_MS)
+        {
+            Character* m[16];
+            const int n = Members(m, 16);
+            int ok = 0;
+            for (int i = 0; i < n; ++i)
+                if (m[i]->getStandingOrder(MessageForB::M_SET_ORDER_DEFENSIVE_COMBAT)) ++ok;
+            Result(n > 0 && ok == n, "drift repaired: " + Num(ok) + "/" + Num(n) + " members blocking again");
+            Finish();
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
+} // namespace SelfTest
