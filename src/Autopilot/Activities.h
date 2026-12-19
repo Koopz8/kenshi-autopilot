@@ -13,6 +13,8 @@ namespace Activities
         MEDIC,       // revive the downed, patch up the wounded (Brain)
         TRAVEL,      // pick towns and walk there (Journey)
         LOOT,        // strip enemy bodies after a fight (Loot)
+        RECRUIT,     // hire recruitable people nearby (Recruit)
+        TRADE,       // sell loot at the shop when resting in town (Trade)
         COUNT
     };
 

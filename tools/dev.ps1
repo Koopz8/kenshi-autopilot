@@ -17,6 +17,7 @@ param(
     [switch]$NoBuild,
     [switch]$Play,
     [switch]$Probe,
+    [switch]$Survey,     # only survey for recruitables (save-scouting)
     [switch]$Force,      # also close a Kenshi this script didn't start
     [string[]]$Mods = @('Autopilot')      # add DoctrineProbe / SmokeTest when needed
 )
@@ -86,7 +87,7 @@ if (-not $Play) {
         Copy-Item (Join-Path $saves $FromSave) (Join-Path $saves $Save) -Recurse
         Write-Host "copied save '$FromSave' -> '$Save' (the test never touches your real save)"
     }
-    Set-Content -Path $trigger -Value (@($Save) + @(if ($Probe) { 'probe' })) -Encoding ASCII
+    Set-Content -Path $trigger -Value (@($Save) + @(if ($Probe) { 'probe' } elseif ($Survey) { 'survey' })) -Encoding ASCII
     if ($Probe) { Set-Content -Path $probeTrigger -Value 'on' -Encoding ASCII }
 }
 

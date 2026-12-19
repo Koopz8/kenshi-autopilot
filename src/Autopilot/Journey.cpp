@@ -267,6 +267,14 @@ std::string Status()
     }
 }
 
+void* RestingIn() { return (g_phase == PH_REST && Enabled()) ? g_lastVisited : NULL; }
+void  ExtendRest(unsigned ms)
+{
+    // Push the end of the rest out to at least ms from now.
+    if (g_phase != PH_REST) return;
+    const DWORD wantEnd = GetTickCount() + ms;
+    if ((long)(wantEnd - (g_phaseAt + REST_MS)) > 0) g_phaseAt = wantEnd - REST_MS;
+}
 void*   Destination()     { return g_phase == PH_TRAVEL ? g_dest : NULL; }
 std::string DestinationName() { return g_destName; }
 float DistanceToDestination(ActivePlatoon* squad)

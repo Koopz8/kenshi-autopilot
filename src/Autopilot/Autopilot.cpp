@@ -10,6 +10,8 @@
 #include "Brain.h"
 #include "Journey.h"
 #include "Loot.h"
+#include "Recruit.h"
+#include "Trade.h"
 #include "Activities.h"
 
 #include <Debug.h>
@@ -189,7 +191,9 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             Doctrine::ApplyPostureToSquad(thisptr, Doctrine::CurrentPosture());
             Brain::Tick(thisptr);
             Loot::Tick(thisptr, Brain::Busy());
-            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy());
+            Recruit::Tick(thisptr, Brain::Busy() || Loot::Busy());
+            Trade::Tick(thisptr, Brain::Busy() || Loot::Busy());
+            Journey::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             const std::string st = StatusText();
             if (g_postureLabel && st != g_shownStatus) { g_shownStatus = st; g_postureLabel->setCaption(st); }
             const std::string th = Brain::Thoughts();

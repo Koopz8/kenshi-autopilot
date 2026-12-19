@@ -13,6 +13,8 @@
 #include <kenshi/GameWorld.h>
 #include <kenshi/SharedKing.h>
 #include <kenshi/Town.h>
+#include <kenshi/ZoneManager.h>
+#include <kenshi/Building/Building.h>
 #include <kenshi/FactionRelations.h>
 #include <kenshi/PlayerInterface.h>
 #include <kenshi/Character.h>
@@ -114,4 +116,15 @@ bool Position(void* id, Ogre::Vector3& out)
 }
 
 std::string Name(void* id) { return NameOf(Find(id)); }
+
+bool Shop(void* id, Ogre::Vector3& pos, std::string& name)
+{
+    TownBase* t = Find(id);
+    if (!t || t->townType == TOWN_NEST || !ou || !ou->zoneMgr) return false;
+    Building* b = ou->zoneMgr->findAnyShop(static_cast<Town*>(t));
+    if (!b) return false;
+    pos = b->getPosition();
+    name = b->getName();
+    return true;
+}
 }

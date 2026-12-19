@@ -93,6 +93,9 @@
     <ClCompile Include="Towns.cpp" />
     <ClCompile Include="Activities.cpp" />
     <ClCompile Include="Loot.cpp" />
+    <ClCompile Include="Recruit.cpp" />
+    <ClCompile Include="Trade.cpp" />
+    <ClCompile Include="Money.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Doctrine.h" />
@@ -102,6 +105,9 @@
     <ClInclude Include="Towns.h" />
     <ClInclude Include="Activities.h" />
     <ClInclude Include="Loot.h" />
+    <ClInclude Include="Recruit.h" />
+    <ClInclude Include="Trade.h" />
+    <ClInclude Include="Money.h" />
     <ClInclude Include="World.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

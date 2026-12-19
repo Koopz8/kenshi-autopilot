@@ -6,6 +6,9 @@
 #include "Brain.h"
 #include "Journey.h"
 #include "Loot.h"
+#include "Recruit.h"
+#include "Trade.h"
+#include "Money.h"
 
 #include <Debug.h>
 #include <kenshi/Globals.h>
@@ -52,12 +55,14 @@ namespace
         ST_BRAIN_RETREAT_CHECK,
         ST_JOURNEY_WAIT,   // let the reflexes settle down
         ST_JOURNEY_CHECK,  // a destination is picked and the squad heads for it
+        ST_RECRUIT,        // survey for recruitables; hire one if there is one
         ST_DONE
     };
 
     Stage       g_stage = ST_OFF;
     std::string g_save;
     bool        g_waitProbe = false;   // 2nd line "probe": let DoctrineProbe finish first
+    bool        g_surveyOnly = false;  // 2nd line "survey": only run the recruit survey
     DWORD       g_stageStart = 0;
     int         g_preset = 0;
     int         g_pass = 0, g_fail = 0;
@@ -174,7 +179,11 @@ void Init()
         g_save.erase(g_save.size()-1);
     {
         std::string opt;
-        if (std::getline(f, opt) && opt.find("probe") != std::string::npos) g_waitProbe = true;
+        if (std::getline(f, opt))
+        {
+            if (opt.find("probe") != std::string::npos) g_waitProbe = true;
+            if (opt.find("survey") != std::string::npos) g_surveyOnly = true;
+        }
     }
     if (g_save.empty()) { ErrorLog("SELFTEST autopilot_selftest.txt is empty, need a save name"); return; }
     Log("armed, save '" + g_save + "'");
@@ -236,6 +245,7 @@ void Frame()
             Character* m[16];
             const int n = Members(m, 16);
             Log("squad has " + Num(n) + " member(s) that can take orders");
+            if (g_surveyOnly) { Go(ST_RECRUIT); break; }
             g_preset = 0;
             g_ticksAtEnable = g_ticks;
             Autopilot_SetEnabled(true);
@@ -370,6 +380,19 @@ void Frame()
             Result(body < g_lootBodyBefore || looter > g_lootLooterBefore,
                    "loot: body " + Num(g_lootBodyBefore) + " -> " + Num(body) + " items, looter "
                    + Num(g_lootLooterBefore) + " -> " + Num(looter));
+            {
+                int cnt = 0;
+                const int value = Trade::SellableValue(g_looter, &cnt);
+                const int before = Money::Get();
+                int sold = 0;
+                const int earned = cnt ? Trade::SellAll(g_looter, &sold) : 0;
+                Log("trade: " + g_looter->getName() + " had " + Num(cnt) + " sellable item(s) worth " + Num(value));
+                if (cnt)
+                    Result(sold == cnt && Money::Get() == before + earned && earned > 0,
+                           "trade: sold " + Num(sold) + "/" + Num(cnt) + " for " + Num(earned)
+                           + ", money " + Num(before) + " -> " + Num(Money::Get()));
+                else Log("trade check skipped: nothing sellable on the looter");
+            }
             Go(ST_BRAIN_RETREAT);
         }
         break;
@@ -415,7 +438,7 @@ void Frame()
                 // A real fight is going on in the save; travel correctly waits,
                 // so there's nothing to measure. Not a failure.
                 Log("journey live check skipped: squad still busy after 90s (" + Brain::Thoughts() + ")");
-                Finish();
+                Go(ST_RECRUIT);
                 break;
             }
             Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
@@ -443,8 +466,51 @@ void Frame()
                    "journey: squad closed " + Num((long)gained) + " units on it in 15s");
             DebugLog("SELFTEST status: " + Journey::Status() + " | " + Brain::Thoughts());
             Journey::SetEnabled(false);
-            Finish();
+            Go(ST_RECRUIT);
         }
+        break;
+    }
+
+    case ST_RECRUIT:
+    {
+        ActivePlatoon* sq = Squad();
+        Character* c[16];
+        std::string report;
+        const int n = Recruit::Survey(sq, c, 16, report);
+        DebugLog("SELFTEST recruit survey (money " + Num(Recruit::Money(sq)) + "):\n" + report);
+        {
+            // Sell on the spot from whoever carries the most sellable loot.
+            Character* m[16]; const int k = Members(m, 16);
+            Character* best = NULL; int bestV = 0, bestN = 0;
+            for (int i = 0; i < k; ++i) { int cnt = 0; const int v = Trade::SellableValue(m[i], &cnt); if (v > bestV) { bestV = v; bestN = cnt; best = m[i]; } }
+            if (best)
+            {
+                const int before = Money::Get(); int sold = 0;
+                const int earned = Trade::SellAll(best, &sold);
+                Result(sold == bestN && earned > 0 && Money::Get() == before + earned,
+                       "trade: " + best->getName() + " sold " + Num(sold) + "/" + Num(bestN) + " items for " + Num(earned)
+                       + ", money " + Num(before) + " -> " + Num(Money::Get()));
+            }
+            else
+            {
+                // Exercise the sale path anyway on one item (throwaway save copy).
+                if (k > 0)
+                {
+                    const int before = Money::Get(); int sold = 0;
+                    const int earned = Trade::SellAll(m[0], &sold, true);
+                    Result(sold == 1 && earned > 0 && Money::Get() == before + earned,
+                           "trade (one test item): sold " + Num(sold) + " for " + Num(earned)
+                           + ", money " + Num(before) + " -> " + Num(Money::Get()));
+                }
+                for (int i = 0; i < k && i < 2; ++i) DebugLog("SELFTEST inventory of " + m[i]->getName() + ":\n" + Trade::Describe(m[i]));
+            }
+        }
+        if (!n) { Log("recruit live check skipped: nobody recruitable near the save's spot"); Finish(); break; }
+        const int before = sq->getSquadSize();
+        const bool ok = Recruit::Hire(sq, c[0], 0);    // free in the test: don't spend the save's cats
+        Result(ok, std::string("recruit: hire call ") + (ok ? "accepted" : "refused"));
+        Result(sq->getSquadSize() > before, "recruit: squad " + Num(before) + " -> " + Num(sq->getSquadSize()));
+        Finish();
         break;
     }
 

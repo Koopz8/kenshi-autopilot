@@ -25,4 +25,7 @@ namespace Towns
     int  List(Info* out, int max);
     bool Position(void* id, Ogre::Vector3& out);
     std::string Name(void* id);
+
+    // A shop in that town (any kind). False if it has none.
+    bool Shop(void* id, Ogre::Vector3& pos, std::string& name);
 }

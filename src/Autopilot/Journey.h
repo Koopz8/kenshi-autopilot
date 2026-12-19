@@ -35,6 +35,11 @@ namespace Journey
     };
     float Score(const Candidate& c, const Doctrine::Traits& t);
 
+    // The town the squad is resting in right now, or NULL.
+    void* RestingIn();
+    // Keep resting a while longer (trading, recruiting).
+    void  ExtendRest(unsigned ms);
+
     // For the self-test.
     void*       Destination();
     std::string DestinationName();
