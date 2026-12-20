@@ -6,6 +6,26 @@ namespace KenshiAutopilot;
 
 static class Jobs
 {
+    // What the run is after. 0 lets Fate choose, and change its mind with the mood.
+    public static volatile int Goal;
+    public static readonly (string Name, string Tip)[] Goals =
+    [
+        ("Fate decides", "The crew's mood picks the goal, and changes it"),
+        ("Get rich", "Bounties and trade first; only safe fights"),
+        ("Build an army", "Recruit at every bar it can afford"),
+        ("Get strong", "Train often and take on tougher fights"),
+        ("Conquer", "Besiege enemy towns sooner"),
+    ];
+    // Who it picks fights with.
+    public static volatile int Targets;
+    public static readonly (string Name, string Tip)[] TargetKinds =
+    [
+        ("Bandits", "Outlaws and drifters only; leaves town guards and patrols alone"),
+        ("Any enemy", "Anyone hostile, guards and patrols included"),
+        ("Hunt beasts", "Bandits and hostile animals"),
+        ("Grudges", "Only the faction it holds a grudge against"),
+    ];
+
     public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Loot = true, Trade = true, Recruit = true, Bounty = true, Conquest = true, Escape = true, Training = true, Travel = true, Follow = true;
 
     public static readonly (string Name, string Tip, Func<bool> Get, Action<bool> Set)[] All =
@@ -31,7 +51,7 @@ static class Shown
 {
     static readonly object Lock = new();
     static string _doing = "Waiting for a game", _squad = "", _heading = "";
-    public static volatile string Fate = "";
+    public static volatile string Fate = "", Goal = "";
 
     public static void Set(string doing, string squad, string heading) { lock (Lock) { _doing = doing; _squad = squad; _heading = heading; } }
     public static void Doing(string doing) { lock (Lock) _doing = doing; }

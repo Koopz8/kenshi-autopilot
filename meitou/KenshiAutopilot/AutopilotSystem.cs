@@ -38,6 +38,7 @@ sealed partial class AutopilotSystem : ITickSystem
     long _cageUntil;
     bool _cageTown;
     Fate? _fate;
+    int Goal;
     string? _lastTown;                     // just arrived in a town: try its cages
     static int BodyBounty(World world, SquadView v) =>
         v.Bodies.Sum(b => world.Characters.TryResolveNext(b.Id, out int s) && world.Characters.Cold(s) is { } c ? Captives.BountyOf(c) : 0);
@@ -75,6 +76,12 @@ sealed partial class AutopilotSystem : ITickSystem
         }
 
         if (_fate?.Drift(world, v, false) is { } mood) { _log.Record("mood", $"The mood shifts: {mood}"); _fate.Write(_c); }
+        int goal = Jobs.Goal != 0 ? Jobs.Goal : _fate?.Mood switch
+        {
+            "Greedy" => 1, "Curious" => 2, "Careful" => 3, "Hungry for a fight" => v.Standing >= 5 ? 4 : 3, "Restless" => 2, _ => 1,
+        };
+        if (goal != Goal) { Goal = goal; _log.Record("goal", $"New goal: {Jobs.Goals[goal].Name}"); }
+        Shown.Goal = Jobs.Goals[goal].Name + (Jobs.Goal == 0 ? " (Fate's choice)" : "");
         Shown.Fate = _fate?.Line ?? "";
         if (v.Members.Any(m => !m.Dead))
         {
@@ -255,13 +262,19 @@ sealed partial class AutopilotSystem : ITickSystem
         if (tick - _attackOrdered < 15 * Second) return _pickedFight;
         // Bandits and the like only: town factions' guards and patrols are
         // tougher than they look and bring friends.
-        var foes = v.Foes.Where(f => !f.Down && !f.Animal && !f.State).ToList();
+        var foes = v.Foes.Where(f => !f.Down && Jobs.Targets switch
+        {
+            1 => !f.Animal,
+            2 => !f.State,
+            3 => _fate is not null && f.Faction == _fate.RivalFaction && !f.Animal,
+            _ => !f.Animal && !f.State,
+        }).ToList();
         if (foes.Count == 0) return false;
         // Only fights it should win: no more of them than us, and close by.
         // Rivals first, out of spite; then the nearest.
         var target = foes.OrderBy(f => _fate is not null && f.Faction == _fate.RivalFaction ? 0 : 1).ThenBy(f => SquadView.Flat(f.Pos, v.Centre)).First();
         int near = foes.Count(f => SquadView.Flat(f.Pos, target.Pos) < 800f);
-        float odds = (_fate?.FightOdds ?? 1f) + (_fate is not null && target.Faction == _fate.RivalFaction ? 0.5f : 0f);
+        float odds = (_fate?.FightOdds ?? 1f) + (Goal == 3 ? 0.3f : Goal == 1 ? -0.3f : 0f) + (_fate is not null && target.Faction == _fate.RivalFaction ? 0.5f : 0f);
         if (near > v.Standing * odds || SquadView.Flat(target.Pos, v.Centre) > 1500f) return false;
         _attackOrdered = tick; _pickedFight = true;
         _log.Record("fight_picked", $"Picked a fight with {target.Name} ({near} of them, {v.Standing} of us)");
@@ -287,7 +300,7 @@ sealed partial class AutopilotSystem : ITickSystem
                 _shop.Wanted = Jobs.Trade;
                 _trainWanted = Jobs.Training;
                 _cageTown = true;
-                _recruit.Arrive(Jobs.Recruit && v.Money >= 1500);
+                _recruit.Arrive(Jobs.Recruit && v.Money >= (Goal == 2 ? 600 : 1500));
                 return;
             }
             if (d < _bestDist - 100f) { _bestDist = d; _travelSince = tick; }

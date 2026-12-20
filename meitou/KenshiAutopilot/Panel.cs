@@ -32,7 +32,7 @@ static class Panel
         });
         // Meitou 0.39 keys panels by the bare id but OpenWindow looks them up
         // as "mod:<mod id>:<id>", so register under the name it looks for.
-        c.MeitouUi.AddPanel($"mod:{c.Id}:{WindowId}", new MeitouPanelOptions("Autopilot", Width: 420, Height: 570), (ctx, ui, r) => DrawWindow(log, ui, r));
+        c.MeitouUi.AddPanel($"mod:{c.Id}:{WindowId}", new MeitouPanelOptions("Autopilot", Width: 440, Height: 500), (ctx, ui, r) => DrawWindow(log, ui, r));
     }
 
     static void DrawWindow(Chronicle log, IMeitouCanvas ui, UiRect r)
@@ -58,6 +58,7 @@ static class Panel
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Doing", Fit(doing, 52)); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Squad", Fit(squad, 52)); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Heading for", heading.Length > 0 ? heading : "-"); y += 26;
+        if (Shown.Goal.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Goal", Shown.Goal); y += 26; }
         if (Shown.Fate.Length > 0) { ui.Text(Fit(Shown.Fate, 66), r.X, y, 11, Dim); y += 18; }
         y += 4;
         ui.Rule(r.X, y, r.Width, soft: true); y += 10;
@@ -76,12 +77,18 @@ static class Panel
 
     static void DrawJobs(IMeitouCanvas ui, UiRect r)
     {
-        float y = r.Y;
-        foreach (var (name, tip, get, set) in Jobs.All)
+        float y = r.Y, half = (r.Width - 6) / 2;
+        if (ui.Button("goal", new UiRect(r.X, y, half, 26), "Goal: " + Jobs.Goals[Jobs.Goal].Name, tooltip: Jobs.Goals[Jobs.Goal].Tip + " (click to change)"))
+            Jobs.Goal = (Jobs.Goal + 1) % Jobs.Goals.Length;
+        if (ui.Button("targets", new UiRect(r.X + half + 6, y, half, 26), "Fights: " + Jobs.TargetKinds[Jobs.Targets].Name, tooltip: Jobs.TargetKinds[Jobs.Targets].Tip + " (click to change)"))
+            Jobs.Targets = (Jobs.Targets + 1) % Jobs.TargetKinds.Length;
+        y += 34;
+        for (int i = 0; i < Jobs.All.Length; i++)
         {
+            var (name, tip, get, set) = Jobs.All[i];
             bool now = get();
-            if (ui.StanceToggle("job-" + name, new UiRect(r.X, y, r.Width, 28), name, now, tooltip: tip)) set(!now);
-            y += 34;
+            var cell = new UiRect(r.X + (i % 2) * (half + 6), y + (i / 2) * 32, half, 28);
+            if (ui.StanceToggle("job-" + name, cell, name, now, tooltip: tip)) set(!now);
         }
     }
 

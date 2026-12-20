@@ -30,7 +30,8 @@ sealed partial class AutopilotSystem
         }
         if (!_trainWanted) return false;
         _trainWanted = false;
-        if (town is null || (_trainedAt.TryGetValue(town, out double at) && world.GameHours - at < 24)) return false;
+        if (town is null || (_trainedAt.TryGetValue(town, out double at) && world.GameHours - at < (Goal == 3 ? 10 : 24))) return false;
+        if (Goal == 1 && v.Money < 500) return false;          // getting rich: no time for it
         var dummies = world.Fixtures.TrainingSpots.Where(d => SquadView.Flat(d.Position, v.Centre) < 3000)
                                                   .OrderBy(d => SquadView.Flat(d.Position, v.Centre)).ToList();
         _c.Log($"training: {dummies.Count} dummies near {town}");
