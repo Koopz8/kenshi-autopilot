@@ -77,6 +77,7 @@ sealed partial class AutopilotSystem : ITickSystem
         if (_captives.Carrying && (world.Tick / Second) % 5 == 0 && _captives.Tend(world, v, _cageTown)) _cageUntil = world.Tick + 45 * Second;
         _cageTown = false;
         if (Jobs.Retreat && Retreat(v, world.Tick)) { _doing = "Retreating"; return; }
+        if (Jobs.Escape && Captivity(world, v)) return;
         if (Medic(v, world.Tick)) { _doing = "Patching up the wounded"; return; }
         if (v.InCombat) { _doing = "Fighting"; return; }          // let the game's fighting run
         if (Jobs.Loot && Loot(v, world.Tick)) { _doing = "Looting the beaten"; return; }
