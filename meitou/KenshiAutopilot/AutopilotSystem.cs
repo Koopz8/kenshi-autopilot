@@ -36,7 +36,8 @@ sealed partial class AutopilotSystem : ITickSystem
     public void Frame(ModFrame f) => _recruit.Frame(f);
     readonly Captives _captives;
     long _cageUntil;
-    bool _cageTown;                     // just arrived in a town: try its cages
+    bool _cageTown;
+    string? _lastTown;                     // just arrived in a town: try its cages
     static int BodyBounty(World world, SquadView v) =>
         v.Bodies.Sum(b => world.Characters.TryResolveNext(b.Id, out int s) && world.Characters.Cold(s) is { } c ? Captives.BountyOf(c) : 0);
     bool Busy(CharacterId id) => _carriers.Contains(id) || id == _captives.Captor;
@@ -85,6 +86,7 @@ sealed partial class AutopilotSystem : ITickSystem
                 f => _pop is { } p && p.Data.Relations.Knows(f) && p.Data.Relations.IsHostile(world.Players.Factions[0].Index, f))) { _doing = "Picking up a wanted captive"; return; }
         if (Siege(world, v)) { _doing = SiegeStatus; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
+        if (Train(world, v, _lastTown)) { _doing = $"Training at {_trainTown}"; return; }
         if (_shop.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Trading"; return; }
         if (_recruit.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Recruiting"; return; }
         if (Jobs.Travel) Travel(world, v);
@@ -253,9 +255,11 @@ sealed partial class AutopilotSystem : ITickSystem
             {
                 _log.Record("arrived", $"Arrived at {_townName}");
                 Remember(_townName);
+                _lastTown = _townName;
                 _townName = null;
                 _travelSince = tick + 60 * Second;     // look around a minute before moving on
                 _shop.Wanted = Jobs.Trade;
+                _trainWanted = Jobs.Training;
                 _cageTown = true;
                 _recruit.Arrive(Jobs.Recruit && v.Money >= 1500);
                 return;
