@@ -4,7 +4,7 @@
 #   -Exec "a; b"   agent-channel commands to run once the world is up
 #   -Load <save>   load a save instead of a new game
 #   -Start <name>  new-game start (default Wanderer)
-param([int]$Seconds = 240, [string]$Exec = "", [string]$Load = "", [string]$Start = "", [switch]$NoBuild, [switch]$Keep)
+param([int]$Seconds = 240, [string]$Exec = "", [string]$Load = "", [string]$Start = "", [switch]$NoBuild, [switch]$Keep, [switch]$Ui)
 $ErrorActionPreference = 'Stop'
 $repo   = Split-Path $PSScriptRoot -Parent
 $proj   = Join-Path $repo 'meitou\KenshiAutopilot'
@@ -23,7 +23,8 @@ if (Test-Path $lock) { Write-Host ("Locked: " + (Get-Content $lock -Raw)); exit 
 try {
   $D = Join-Path $env:TEMP ("meitou-ctl-" + [guid]::NewGuid().ToString('N').Substring(0,8)); New-Item -ItemType Directory $D | Out-Null
   $env:KENSHI_PATH = $kenshi
-  $args = @('--no-gpu', '--control-dir', "`"$D`"")
+  $args = @('--control-dir', "`"$D`"")
+  if ($Ui) { $args += @('--headless', '--ui', 'meitou') } else { $args += '--no-gpu' }
   if ($Load) { $args += @('--load', "`"$Load`"") } else { $args += '--new-game'; if ($Start) { $args += "`"$Start`"" } }
   if ($Exec) { $args += @('--exec', "`"$Exec`"") }
   $p = Start-Process (Join-Path $game.FullName 'MeitouClient.exe') -WorkingDirectory $game.FullName -ArgumentList ($args -join ' ') -PassThru `

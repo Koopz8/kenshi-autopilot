@@ -31,7 +31,9 @@ sealed class AutopilotSystem : ITickSystem
     int _foesAtStart;
 
     readonly Shopping _shop;
-    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; _shop = new Shopping(c, log, pop); }
+    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; _shop = new Shopping(c, log, pop); _recruit = new Recruiting(c, log, pop); }
+    readonly Recruiting _recruit;
+    public void Frame(ModFrame f) => _recruit.Frame(f);
 
     const int Second = 30;
 
@@ -71,6 +73,7 @@ sealed class AutopilotSystem : ITickSystem
         if (Jobs.Loot && Loot(v, world.Tick)) { _doing = "Looting the beaten"; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
         if (_shop.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Trading"; return; }
+        if (_recruit.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Recruiting"; return; }
         if (Jobs.Travel) Travel(world, v);
         _doing = _townName is not null ? $"Walking to {_townName}" : "Looking around";
     }
@@ -240,6 +243,7 @@ sealed class AutopilotSystem : ITickSystem
                 _townName = null;
                 _travelSince = tick + 60 * Second;     // look around a minute before moving on
                 _shop.Wanted = Jobs.Trade;
+                _recruit.Arrive(Jobs.Recruit && v.Money >= 1500);
                 return;
             }
             if (d < _bestDist - 100f) { _bestDist = d; _travelSince = tick; }
