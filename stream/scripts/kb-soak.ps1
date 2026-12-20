@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $soak = Join-Path $PSScriptRoot 'soak'
 New-Item -ItemType Directory -Force $soak | Out-Null
-$all = @(Get-Content (Join-Path $PSScriptRoot 'starts.json') -Raw | ConvertFrom-Json)
+$all = @((Get-Content (Join-Path $PSScriptRoot 'starts.json') -Raw | ConvertFrom-Json) | ForEach-Object { $_ })
 $rng = New-Object System.Random
 $goals = 'GET_STRONG', 'GET_RICH', 'CONQUER', 'EXPLORE'
 $summary = Join-Path $soak 'summary.txt'
@@ -44,6 +44,8 @@ for ($r = 0; $r -lt $Runs; $r++) {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2
         if (-not (Get-KbKenshi)) { $phase = 'crashed'; break }
+        $rk = Join-Path $KbKenshi 'RE_Kenshi_log.txt'
+        if ((Test-Path $rk) -and (Select-String -Path $rk -Pattern 'Crash detected' -Quiet)) { $phase = 'crashed'; Start-Sleep -Seconds 5; break }
         try { $st = Get-Content $state -Raw -ErrorAction Stop | ConvertFrom-Json } catch { continue }
         if ($st.phase -ne $phase) { $phase = $st.phase; Write-Host "  phase $phase at $([int]((Get-Date)-$t0).TotalSeconds)s" }
         if ($phase -eq 'ready' -and -not $readyAt) { $readyAt = Get-Date; Start-Sleep -Seconds 3; Set-Content (Join-Path $KbDir 'go.txt') $id -Encoding ASCII }

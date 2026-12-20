@@ -20,5 +20,6 @@ if (-not $KeepState) { Remove-Item (Join-Path $KbDir 'state.json') -ErrorAction 
 
 Restore-Backup (Join-Path $KbKenshi 'data\mods.cfg')
 Restore-Backup (Join-Path $KbKenshi 'kenshi.cfg')
+Restore-Backup (Join-Path $KbKenshi 'RE_Kenshi.ini')
 if (-not $KeepLock) { Exit-KbLock }
 exit 0

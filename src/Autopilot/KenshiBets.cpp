@@ -31,6 +31,10 @@
 #include <kenshi/GameDataManager.h>
 
 #include <core/Functions.h>
+#include <mygui/MyGUI_Button.h>
+#include <mygui/MyGUI_Widget.h>
+#include <mygui/MyGUI_Gui.h>
+#include <mygui/MyGUI_Window.h>
 
 #include <deque>
 #include <vector>
@@ -430,11 +434,102 @@ namespace
     // ------------------------------------------------------ char editor hook
     CharacterEditWindow* g_editor = NULL;
     int g_editorChars = 0;
+    DWORD g_editorAt = 0;
+    int g_confirms = 0;
+    int g_editorStep = 0;
+
+    // Press a button the way a click does: fire its own click event.
+    bool Press(MyGUI::Widget* w)
+    {
+        if (!w || !w->getVisible() || !w->getEnabled()) return false;
+        w->eventMouseButtonClick(w);
+        return true;
+    }
+    // The editor's confirm button has no member: find it by caption/name.
+    MyGUI::Widget* FindButton(MyGUI::Widget* w, const char** wants, int nwants, std::string& seen, int depth)
+    {
+        if (!w || depth > 12) return NULL;
+        MyGUI::Button* b = w->castType<MyGUI::Button>(false);
+        if (b && b->getVisible())
+        {
+            std::string cap = b->getCaption().asUTF8();
+            std::string name = b->getName();
+            if (seen.size() < 900) seen += "[" + name + "|" + cap + "] ";
+            std::string lc = cap + " " + name;
+            for (size_t i = 0; i < lc.size(); ++i) lc[i] = (char)tolower((unsigned char)lc[i]);
+            for (int i = 0; i < nwants; ++i) if (lc.find(wants[i]) != std::string::npos) return b;
+        }
+        for (size_t i = 0; i < w->getChildCount(); ++i)
+        {
+            MyGUI::Widget* r = FindButton(w->getChildAt(i), wants, nwants, seen, depth + 1);
+            if (r) return r;
+        }
+        return NULL;
+    }
+    // Lower-case caption + name of a widget.
+    std::string Label(MyGUI::Widget* w)
+    {
+        std::string lc;
+        MyGUI::TextBox* t = w->castType<MyGUI::TextBox>(false);
+        if (t) lc = t->getCaption().asUTF8();
+        lc += "|" + w->getName();
+        for (size_t i = 0; i < lc.size(); ++i) lc[i] = (char)tolower((unsigned char)lc[i]);
+        return lc;
+    }
+    // Visible buttons anywhere whose caption is exactly one of `caps`
+    // (case-insensitive), deepest first. Message boxes that would sit on top
+    // of the stream are closed with these.
+    void CollectButtons(MyGUI::Widget* w, const char** caps, int n, std::vector<MyGUI::Widget*>& out, int depth)
+    {
+        if (!w || depth > 14 || !w->getVisible()) return;
+        for (size_t i = 0; i < w->getChildCount(); ++i) CollectButtons(w->getChildAt(i), caps, n, out, depth + 1);
+        MyGUI::Button* b = w->castType<MyGUI::Button>(false);
+        if (!b || !b->getEnabled()) return;
+        std::string cap = b->getCaption().asUTF8();
+        for (size_t i = 0; i < cap.size(); ++i) cap[i] = (char)tolower((unsigned char)cap[i]);
+        for (int i = 0; i < n; ++i) if (cap == caps[i]) { out.push_back(b); return; }
+    }
+    int DismissPopups(const char* why)
+    {
+        MyGUI::Gui* gui = MyGUI::Gui::getInstancePtr();
+        if (!gui) return 0;
+        const char* caps[] = { "ok", "okay", "continue", "close" };
+        std::vector<MyGUI::Widget*> found;
+        MyGUI::EnumeratorWidgetPtr e = gui->getEnumerator();
+        while (e.next()) CollectButtons(e.current(), caps, 4, found, 0);
+        for (size_t i = 0; i < found.size(); ++i)
+        {
+            Log(std::string("dismissing popup button '") + found[i]->castType<MyGUI::Button>()->getCaption().asUTF8() + "' (" + why + ")");
+            Press(found[i]);
+        }
+        return (int)found.size();
+    }
+    MyGUI::Widget* FindNamed(CharacterEditWindow* e, const char* part)
+    {
+        std::string seen;
+        const char* wants[] = { part };
+        for (size_t i = 0; i < e->mListWindowRoot.size(); ++i)
+        {
+            MyGUI::Widget* r = FindButton(e->mListWindowRoot[i], wants, 1, seen, 0);
+            if (r) return r;
+        }
+        return NULL;
+    }
+    MyGUI::Widget* FindConfirm(CharacterEditWindow* e, std::string& seen)
+    {
+        const char* wants[] = { "confirm", "done", "accept", "start game", "begin" };
+        for (size_t i = 0; i < e->mListWindowRoot.size(); ++i)
+        {
+            MyGUI::Widget* r = FindButton(e->mListWindowRoot[i], wants, 5, seen, 0);
+            if (r) return r;
+        }
+        return NULL;
+    }
     CharacterEditWindow* (*Editor_orig)(CharacterEditWindow*, const lektor<Character*>&, CharacterEditMode, const Ogre::vector<GameDataReference>::type*) = NULL;
     CharacterEditWindow* Editor_hook(CharacterEditWindow* self, const lektor<Character*>& chars, CharacterEditMode mode, const Ogre::vector<GameDataReference>::type* races)
     {
         CharacterEditWindow* r = Editor_orig(self, chars, mode, races);
-        if (mode == EDIT_NEWGAME) { g_editor = self; g_editorChars = (int)chars.size(); Log("character editor opened, " + Num(g_editorChars) + " character(s)"); }
+        if (mode == EDIT_NEWGAME) { g_editor = self; g_editorChars = (int)chars.size(); g_editorAt = GetTickCount(); g_editorStep = 0; Log("character editor opened, " + Num(g_editorChars) + " character(s)"); }
         return r;
     }
     void (*EditorDtor_orig)(CharacterEditWindow*) = NULL;
@@ -487,6 +582,23 @@ namespace
         return Goals::GET_STRONG;
     }
 
+    // Speed: setGameSpeed alone left the HUD at 1x (2026-12-19), so set it,
+    // check the multiplier, and fall back to setting the multiplier itself.
+    void SetSpeed(bool log)
+    {
+        if (!ou) return;
+        const float before = ou->getFrameSpeedMultiplier();
+        ou->setGameSpeed(g_spec.gameSpeed, true);
+        const float mid = ou->getFrameSpeedMultiplier();
+        if (fabs(mid - g_spec.gameSpeed) > 0.05f) ou->setFrameSpeedMultiplier(g_spec.gameSpeed);
+        if (log)
+        {
+            char b[160]; sprintf_s(b, sizeof(b), "speed: wanted %.1f, was %.2f, after setGameSpeed %.2f, now %.2f",
+                                   g_spec.gameSpeed, before, mid, ou->getFrameSpeedMultiplier());
+            Log(b);
+        }
+    }
+
     void ApplySpec()
     {
         srand(g_spec.seed);
@@ -499,8 +611,12 @@ namespace
         if (g_spec.squadName.empty()) g_spec.squadName = Fate::Crew();
         Activities::Set(Activities::CAMERA, true);
         ActivePlatoon* sq = static_cast<ActivePlatoon*>(ou->player->getCurrentActivePlatoon());
-        if (sq && !g_spec.squadName.empty()) sq->setName(g_spec.squadName);
-        ou->setGameSpeed(g_spec.gameSpeed, false);
+        if (sq && !g_spec.squadName.empty())
+        {
+            sq->setName(g_spec.squadName);
+            if (sq->me) sq->me->setName(g_spec.squadName);
+        }
+        SetSpeed(true);
         Autopilot_SetStreamMode(true);
         Log("spec applied: goal " + g_spec.goal + ", targets " + g_spec.targets + ", squad '" + g_spec.squadName + "'");
     }
@@ -628,16 +744,30 @@ void Frame()
         break;
 
     case S_NEWGAME_EDITOR:
-        if (g_editor && InStage() > 4000)
+        if (g_editor && now - g_editorAt > 5000 + 700 * (DWORD)g_editorStep)
         {
-            Log("randomising the squad");
-            for (int i = 0; i < g_editorChars; ++i)
+            // One button press per step, with time between, like a person.
+            const int n = g_editorChars < 1 ? 1 : g_editorChars;
+            if (g_editorStep < 2 * n)
             {
-                g_editor->randomiseAll(NULL);
-                if (g_editorChars > 1) g_editor->nextCharacter(NULL);
+                if (g_editorStep % 2 == 0)
+                {
+                    const bool ok = Press(FindNamed(g_editor, "randomiseallbutton"));
+                    Log(std::string("randomise character ") + Num(g_editorStep / 2 + 1) + (ok ? "" : " (button not there)"));
+                }
+                else if (n > 1) g_editor->nextCharacter(NULL);
+                ++g_editorStep;
             }
-            g_editor->confirmButton(NULL);
-            Go(S_WAIT_WORLD);
+            else
+            {
+                std::string seen;
+                MyGUI::Widget* c = FindConfirm(g_editor, seen);
+                Log(std::string("editor buttons: ") + seen);
+                if (c) { Log("pressing " + c->getName()); Press(c); }
+                else { Log("no confirm button found, calling confirmButton"); g_editor->confirmButton(NULL); }
+                Go(S_WAIT_WORLD);
+                g_confirms = 1;
+            }
         }
         else if (WorldUp() && InStage() > 4000) Go(S_WAIT_WORLD);   // no editor for this start
         else if (InStage() > 180000) { End("stalled", "The new game never started."); }
@@ -645,12 +775,14 @@ void Frame()
 
     case S_WAIT_WORLD:
         if (WorldUp() && !g_editor) Go(S_SETTLE);
-        else if (g_editor && InStage() > 8000 && InStage() < 9000)
+        else if (g_editor && InStage() > 5000)
         {
-            // confirm asked a question: answer it once.
-            Log("character editor still open after confirm, answering its question");
-            g_editor->confirmMessageCallback(1);
-            g_stageAt -= 1000;
+            // Confirm didn't take: close whatever it said, wait, try again.
+            DismissPopups("editor");
+            if (g_confirms >= 4) { End("stalled", "The new character was never accepted."); break; }
+            ++g_confirms;
+            g_editorStep = 0; g_editorAt = now;     // randomise again, then confirm again
+            Go(S_NEWGAME_EDITOR);
         }
         else if (InStage() > 240000) End("stalled", "The world never loaded.");
         break;
@@ -683,7 +815,7 @@ void Frame()
             g_liveAt = g_lastProgress = g_lastTickAt = now;
             Autopilot_SetEnabled(true);
             ou->userPause(false);
-            ou->setGameSpeed(g_spec.gameSpeed, false);
+            SetSpeed(true);
             Emit("OTHER", (g_spec.squadName.empty() ? std::string("The squad") : g_spec.squadName) + " set out: " + g_spec.startName);
             Log("go! run " + Num(g_spec.runId) + " is live");
             g_lastWrite = 0;
@@ -698,16 +830,23 @@ void Frame()
         if (now - lastWatch > 1000 && ou)
         {
             lastWatch = now;
+            static DWORD lastPopup = 0;
+            if (now - lastPopup > 3000) { lastPopup = now; DismissPopups("live"); }
             // Anything that paused the game (a popup, a hotkey) is undone.
             if (ou->isPaused())
             {
                 static DWORD lastSaid = 0;
                 if (now - lastSaid > 30000) { lastSaid = now; Log("game was paused, unpausing"); }
                 ou->userPause(false);
-                ou->setGameSpeed(g_spec.gameSpeed, false);
+                SetSpeed(false);
             }
             else if (fabs(ou->getFrameSpeedMultiplier() - g_spec.gameSpeed) > 0.05f)
-                ou->setGameSpeed(g_spec.gameSpeed, false);
+            {
+                static DWORD lastSpeedLog = 0;
+                const bool say = now - lastSpeedLog > 60000;
+                if (say) lastSpeedLog = now;
+                SetSpeed(say);
+            }
         }
         if (g_spec.maxRealMinutes > 0 && now - g_liveAt > (DWORD)g_spec.maxRealMinutes * 60000)
             End("timeout", "Time's up! The squad made it to day " + Num(GameDay()) + ".");

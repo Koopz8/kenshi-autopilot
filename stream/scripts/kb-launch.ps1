@@ -34,6 +34,19 @@ foreach ($p in @(Get-Process kenshi_x64 -ErrorAction SilentlyContinue)) {
 New-Item -ItemType Directory -Force $KbDir | Out-Null
 Remove-Item (Join-Path $KbDir 'go.txt'), (Join-Path $KbDir 'state.json') -ErrorAction SilentlyContinue
 
+# A dev self-test trigger left behind by an interrupted tools\dev.ps1 would
+# load its own save on top of the run. We hold the lock, so it is stale: move
+# it (not delete) to kenshibets\set-aside\.
+foreach ($t in 'autopilot_selftest.txt', 'doctrineprobe_autorun.txt') {
+    $f = Join-Path $KbKenshi $t
+    if (Test-Path $f) {
+        $aside = Join-Path $KbDir 'set-aside'
+        New-Item -ItemType Directory -Force $aside | Out-Null
+        Move-Item $f (Join-Path $aside ("{0}-{1}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $t)) -Force
+        Write-Host "moved a leftover $t to kenshibets\set-aside"
+    }
+}
+
 # --- way in: template save or new game --------------------------------------
 $startId = "$($run.start.id)"
 $save = if ($run.save) { "$($run.save)" } else { 'kb_live' }
@@ -41,7 +54,7 @@ $newGame = $true
 $startsFile = Join-Path $PSScriptRoot 'starts.json'
 $gameStartId = $null
 if (Test-Path $startsFile) {
-    $start = @(Get-Content $startsFile -Raw | ConvertFrom-Json) | Where-Object { $_.id -eq $startId } | Select-Object -First 1
+    $start = @((Get-Content $startsFile -Raw | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.id -eq $startId } | Select-Object -First 1
     if ($start) {
         $gameStartId = $start.gameStartId
         $tpls = @($start.templates | Where-Object { $_ -and (Test-Path (Join-Path $KbSaves $_)) })
@@ -93,6 +106,15 @@ if (-not $KeepVideo) {
     $c = $c -replace '^Full Screen=.*', 'Full Screen=No' -replace '^Border=.*', 'Border=None' `
             -replace '^Video Mode=.*', 'Video Mode=1920 x 1080 @ 32-bit colour'
     Set-Content -Path $kcfg -Value $c -Encoding ASCII
+}
+
+# --- RE_Kenshi: no settings window or update check over the stream ----------------
+$rek = Join-Path $KbKenshi 'RE_Kenshi.ini'
+if (Test-Path $rek) {
+    Backup-Once $rek
+    $t = Get-Content $rek -Raw
+    $t = $t -replace '"OpenSettingOnStart":\s*true', '"OpenSettingOnStart": false' -replace '"CheckUpdates":\s*true', '"CheckUpdates": false'
+    [IO.File]::WriteAllText($rek, $t)
 }
 
 # --- launch ---------------------------------------------------------------------
