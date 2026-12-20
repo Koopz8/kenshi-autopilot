@@ -1,0 +1,701 @@
+// KenshiBets.cpp - see KenshiBets.h. VC++ 2010: no range-for, no
+// std::to_string(int), sprintf for numbers.
+
+#include "KenshiBets.h"
+#include "Chronicle.h"
+#include "Captivity.h"
+#include "Conquest.h"
+#include "Journey.h"
+#include "Training.h"
+#include "Brain.h"
+#include "Goals.h"
+#include "Doctrine.h"
+#include "Hunt.h"
+#include "Activities.h"
+#include "Money.h"
+#include "Towns.h"
+#include "World.h"
+
+#include <Debug.h>
+#include <kenshi/Globals.h>
+#include <kenshi/GameWorld.h>
+#include <kenshi/PlayerInterface.h>
+#include <kenshi/Character.h>
+#include <kenshi/Platoon.h>
+#include <kenshi/RootObject.h>
+#include <kenshi/SaveManager.h>
+#include <kenshi/util/TimeOfDay.h>
+#include <kenshi/gui/CharacterEditWindow.h>
+
+#include <core/Functions.h>
+
+#include <deque>
+#include <vector>
+#include <map>
+#include <string>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
+
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+
+// Owned by Autopilot.cpp.
+void Autopilot_SetEnabled(bool on);
+void Autopilot_SetStreamMode(bool on);
+bool Autopilot_TitleSeen();
+
+namespace KenshiBets
+{
+namespace
+{
+    // ---------------------------------------------------------------- spec
+    struct Spec
+    {
+        int runId;
+        std::string startId, startName, save, goal, targets, squadName;
+        bool newGame;
+        unsigned seed;
+        Doctrine::Traits doctrine;
+        bool hasDoctrine;
+        float gameSpeed;
+        int maxRealMinutes, maxGameDays;
+        Spec() : runId(0), newGame(false), seed(0), hasDoctrine(false), gameSpeed(3.0f),
+                 maxRealMinutes(35), maxGameDays(15) {}
+    };
+
+    enum Phase { P_OFF, P_LOADING, P_READY, P_LIVE, P_ENDED };
+    const char* PhaseName(Phase p)
+    {
+        switch (p) { case P_LOADING: return "loading"; case P_READY: return "ready";
+                     case P_LIVE: return "live"; case P_ENDED: return "ended"; default: return "off"; }
+    }
+
+    enum Stage { S_TITLE, S_NEWGAME_EDITOR, S_WAIT_WORLD, S_SETTLE, S_GATE, S_LIVE, S_DONE };
+
+    Spec        g_spec;
+    bool        g_active = false;
+    Phase       g_phase = P_OFF;
+    Stage       g_stage = S_TITLE;
+    DWORD       g_stageAt = 0;
+    std::string g_dir;           // <Kenshi>\kenshibets
+    CRITICAL_SECTION g_cs;
+
+    void Go(Stage s) { g_stage = s; g_stageAt = GetTickCount(); }
+    DWORD InStage() { return GetTickCount() - g_stageAt; }
+    void Log(const std::string& s) { DebugLog("KB " + s); }
+    std::string Num(long v) { char b[32]; sprintf_s(b, sizeof(b), "%ld", v); return b; }
+
+    // ------------------------------------------------------- tiny json read
+    // run.json is written by our own server, keys are unique, so a key
+    // search is enough.
+    size_t ValueAt(const std::string& j, const char* key)
+    {
+        const std::string k = std::string("\"") + key + "\"";
+        size_t p = j.find(k);
+        if (p == std::string::npos) return p;
+        p = j.find(':', p + k.size());
+        if (p == std::string::npos) return p;
+        ++p;
+        while (p < j.size() && (j[p] == ' ' || j[p] == '\t' || j[p] == '\r' || j[p] == '\n')) ++p;
+        return p;
+    }
+    bool Str(const std::string& j, const char* key, std::string& out)
+    {
+        size_t p = ValueAt(j, key);
+        if (p == std::string::npos || p >= j.size() || j[p] != '"') return false;
+        std::string s;
+        for (++p; p < j.size() && j[p] != '"'; ++p)
+        {
+            if (j[p] == '\\' && p + 1 < j.size()) { ++p; s += (j[p] == 'n') ? '\n' : j[p]; }
+            else s += j[p];
+        }
+        out = s;
+        return true;
+    }
+    bool Number(const std::string& j, const char* key, double& out)
+    {
+        size_t p = ValueAt(j, key);
+        if (p == std::string::npos || p >= j.size()) return false;
+        if (j.compare(p, 4, "true") == 0) { out = 1; return true; }
+        if (j.compare(p, 5, "false") == 0) { out = 0; return true; }
+        char* end = NULL;
+        out = strtod(j.c_str() + p, &end);
+        return end != j.c_str() + p;
+    }
+
+    std::string Esc(const std::string& s)
+    {
+        std::string o;
+        for (size_t i = 0; i < s.size(); ++i)
+        {
+            const unsigned char c = (unsigned char)s[i];
+            if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+            else if (c == '\n') o += "\\n";
+            else if (c == '\r' || c == '\t') o += ' ';
+            else if (c < 0x20) continue;
+            else o += (char)c;
+        }
+        return o;
+    }
+
+    std::string KenshiDir()
+    {
+        char exe[MAX_PATH] = {0};
+        GetModuleFileNameA(NULL, exe, MAX_PATH);
+        std::string dir(exe);
+        size_t s = dir.find_last_of("\\/");
+        if (s != std::string::npos) dir.erase(s);
+        // RE_Kenshi runs its own copy of the exe from Kenshi\RE_Kenshi.
+        s = dir.find_last_of("\\/");
+        if (s != std::string::npos && _stricmp(dir.c_str() + s + 1, "RE_Kenshi") == 0) dir.erase(s);
+        return dir;
+    }
+
+    bool ReadFile(const std::string& path, std::string& out)
+    {
+        FILE* f = NULL;
+        if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return false;
+        char buf[4096]; size_t n;
+        out.clear();
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+        fclose(f);
+        return true;
+    }
+
+    // ------------------------------------------------------------ telemetry
+    struct Member
+    {
+        std::string name;
+        bool alive, down, enslaved;
+        int  limbs;
+        float hp01;
+        bool present;
+        Member() : alive(true), down(false), enslaved(false), limbs(0), hp01(1.0f), present(true) {}
+    };
+    struct Event { long seq; int day; std::string kind, text; };
+
+    std::map<Character*, Member> g_members;     // everyone who was ever in the squad this run
+    std::vector<Character*>      g_order;       // join order, for a stable members list
+    std::deque<Event> g_events;
+    long g_seq = 0;
+    int  g_maxSize = 0;
+    int  g_cats = 0, g_catsStart = 0;
+    int  g_deaths = 0, g_limbsLost = 0, g_knockouts = 0;
+    double g_hours = 0, g_hoursStart = -1;
+    std::string g_location = "Wilderness", g_activity = "Getting ready", g_goal;
+    bool g_combat = false; int g_combatId = 0; std::string g_enemyFaction; int g_enemies = 0;
+    DWORD g_combatEndedAt = 0;
+    DWORD g_liveAt = 0, g_lastTickAt = 0, g_lastWrite = 0, g_lastProgress = 0, g_noneAbleSince = 0;
+    DWORD g_lastLocation = 0;
+    Ogre::Vector3 g_lastCentre; bool g_haveCentre = false;
+    std::string g_endJson = "null";
+
+    int GameDay() { return g_hoursStart < 0 ? 1 : (int)((g_hours - g_hoursStart) / 24.0) + 1; }
+
+    void Emit(const char* kind, const std::string& text)
+    {
+        EnterCriticalSection(&g_cs);
+        Event e; e.seq = ++g_seq; e.day = GameDay(); e.kind = kind; e.text = text;
+        g_events.push_back(e);
+        while (g_events.size() > 50) g_events.pop_front();
+        g_lastProgress = GetTickCount();
+        LeaveCriticalSection(&g_cs);
+        Log(std::string("event ") + kind + ": " + text);
+    }
+
+    void End(const char* reason, const std::string& text)
+    {
+        if (g_phase == P_ENDED) return;
+        char b[64]; sprintf_s(b, sizeof(b), "%d", GameDay());
+        EnterCriticalSection(&g_cs);
+        g_endJson = std::string("{\"reason\":\"") + reason + "\",\"day\":" + b + ",\"text\":\"" + Esc(text) + "\"}";
+        g_phase = P_ENDED;
+        LeaveCriticalSection(&g_cs);
+        Emit("OTHER", text);
+        Log(std::string("run ended: ") + reason + " - " + text);
+        Go(S_DONE);
+        if (ou) ou->userPause(true);
+        Autopilot_SetEnabled(false);
+        g_lastWrite = 0;   // write now
+    }
+
+    std::string StatusLine()
+    {
+        std::string s = Captivity::Status();
+        if (s.empty()) s = Conquest::Status();
+        if (s.empty()) s = Training::Status();
+        if (s.empty()) s = Journey::Status();
+        const size_t nl = s.find('\n');
+        if (nl != std::string::npos) s.erase(nl);
+        return s;
+    }
+
+    void WriteState()
+    {
+        std::string j;
+        char b[512];
+        EnterCriticalSection(&g_cs);
+        int size = 0, alive = 0, down = 0, dead = 0, enslaved = 0;
+        std::string members;
+        for (size_t i = 0; i < g_order.size(); ++i)
+        {
+            const Member& m = g_members[g_order[i]];
+            ++size;
+            if (!m.alive) ++dead;
+            else { ++alive; if (m.down) ++down; if (m.enslaved) ++enslaved; }
+            sprintf_s(b, sizeof(b), "%s{\"name\":\"%s\",\"alive\":%s,\"down\":%s,\"enslaved\":%s,\"limbsMissing\":%d,\"hp01\":%.2f}",
+                      members.empty() ? "" : ",", Esc(m.name).c_str(), m.alive ? "true" : "false",
+                      m.down ? "true" : "false", m.enslaved ? "true" : "false", m.limbs, m.hp01);
+            members += b;
+        }
+        const bool allEnslaved = alive > 0 && enslaved == alive;
+        const double hours = g_hoursStart < 0 ? 0 : g_hours - g_hoursStart;
+        const long realSec = g_liveAt ? (long)((GetTickCount() - g_liveAt) / 1000) : 0;
+        sprintf_s(b, sizeof(b), "{\"runId\":%d,\"phase\":\"%s\",\"updated\":%ld,\"realSeconds\":%ld,\"gameDay\":%d,\"gameHours\":%.1f,",
+                  g_spec.runId, PhaseName(g_phase), (long)time(NULL), realSec, GameDay(), hours);
+        j += b;
+        sprintf_s(b, sizeof(b), "\"squad\":{\"size\":%d,\"alive\":%d,\"down\":%d,\"dead\":%d,\"enslaved\":%d,\"maxSize\":%d,\"members\":[",
+                  size, alive, down, dead, enslaved, g_maxSize);
+        j += b + members + "]},";
+        sprintf_s(b, sizeof(b), "\"cats\":%d,\"catsStart\":%d,\"enslaved\":%s,", g_cats, g_catsStart, allEnslaved ? "true" : "false");
+        j += b;
+        using namespace Chronicle;
+        sprintf_s(b, sizeof(b), "\"stats\":{\"fightsWon\":%d,\"fightsLost\":%d,\"deaths\":%d,\"recruits\":%d,\"captures\":%d,\"bounties\":%d,"
+                  "\"slavesSold\":%d,\"townsTaken\":%d,\"enslavedCount\":%d,\"escapes\":%d,\"limbsLost\":%d,\"knockouts\":%d},",
+                  Count(FIGHT_WON), Count(FIGHT_LOST), g_deaths, Count(RECRUIT), Count(CAPTURE), Count(BOUNTY),
+                  Count(SLAVE_SOLD), Count(TOWN_TAKEN), Count(ENSLAVED), Count(ESCAPED), g_limbsLost, g_knockouts);
+        j += b;
+        j += "\"location\":\"" + Esc(g_location) + "\",\"activity\":\"" + Esc(g_activity) + "\",\"goal\":\"" + Esc(g_goal) + "\",";
+        sprintf_s(b, sizeof(b), "\"combat\":{\"active\":%s,\"id\":%d,\"enemyFaction\":\"%s\",\"enemies\":%d},",
+                  g_combat ? "true" : "false", g_combatId, Esc(g_enemyFaction).c_str(), g_enemies);
+        j += b;
+        j += "\"events\":[";
+        for (size_t i = 0; i < g_events.size(); ++i)
+        {
+            const Event& e = g_events[i];
+            sprintf_s(b, sizeof(b), "%s{\"seq\":%ld,\"day\":%d,\"kind\":\"%s\",\"text\":\"", i ? "," : "", e.seq, e.day, e.kind.c_str());
+            j += b + Esc(e.text) + "\"}";
+        }
+        j += "],\"end\":" + g_endJson;
+        sprintf_s(b, sizeof(b), ",\"start\":{\"id\":\"%s\",\"name\":\"%s\"},\"squadName\":\"%s\"}",
+                  Esc(g_spec.startId).c_str(), Esc(g_spec.startName).c_str(), Esc(g_spec.squadName).c_str());
+        j += b;
+        LeaveCriticalSection(&g_cs);
+
+        const std::string tmp = g_dir + "\\state.json.tmp", fin = g_dir + "\\state.json";
+        FILE* f = NULL;
+        if (fopen_s(&f, tmp.c_str(), "wb") != 0 || !f) return;
+        fwrite(j.data(), 1, j.size(), f);
+        fclose(f);
+        MoveFileExA(tmp.c_str(), fin.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+
+    // Reads the squad. Game thread only (Tick), or while the game is paused.
+    void Snapshot(ActivePlatoon* lead)
+    {
+        if (!ou || !ou->player) return;
+        const lektor<Character*>& all = ou->player->getAllPlayerCharacters();
+        const DWORD now = GetTickCount();
+        g_hours = ou->getTimeStamp_inGameHours().getTotalHours();
+        g_cats = Money::Get();
+
+        EnterCriticalSection(&g_cs);
+        for (size_t i = 0; i < g_order.size(); ++i) g_members[g_order[i]].present = false;
+        int able = 0, size = 0;
+        Ogre::Vector3 centre(0, 0, 0); int cn = 0;
+        bool combat = false;
+        std::vector<std::string> events[2];   // [0] kinds, [1] texts
+        for (uint32_t i = 0; i < all.size(); ++i)
+        {
+            Character* c = all[i];
+            if (!c) continue;
+            std::map<Character*, Member>::iterator it = g_members.find(c);
+            const bool fresh = it == g_members.end();
+            Member& m = g_members[c];
+            if (fresh) { g_order.push_back(c); m.name = c->getName(); }
+            m.present = true;
+            ++size;
+            const bool wasAlive = m.alive, wasDown = m.down;
+            const int wasLimbs = m.limbs;
+            m.alive = !c->isDead();
+            m.down = m.alive && c->isDown();
+            m.enslaved = m.alive && Captivity::Captive(c);
+            int limbs = 0;
+            for (int l = 0; l < 4; ++l)
+                if (c->medical.getLimbState((RobotLimbs::Limb)l) == LIMB_STUMP) ++limbs;
+            m.limbs = limbs;
+            const float mb = c->medical.getMaxBlood();
+            m.hp01 = mb > 0 ? c->medical.blood / mb : 0.0f;
+            if (m.hp01 < 0) m.hp01 = 0; if (m.hp01 > 1) m.hp01 = 1;
+            if (!m.alive) m.hp01 = 0;
+            if (!fresh)
+            {
+                if (wasAlive && !m.alive) { ++g_deaths; events[0].push_back("DEATH"); events[1].push_back(m.name + " died"); }
+                else if (m.alive && m.down && !wasDown) { ++g_knockouts; events[0].push_back("KNOCKOUT"); events[1].push_back(m.name + " was knocked out"); }
+                if (limbs > wasLimbs)
+                {
+                    g_limbsLost += limbs - wasLimbs;
+                    events[0].push_back("LIMB_LOST");
+                    events[1].push_back(m.name + (limbs - wasLimbs > 1 ? " lost limbs" : " lost a limb"));
+                }
+            }
+            if (m.alive && !m.down && !m.enslaved) ++able;
+            if (m.alive && !m.down)
+            {
+                const Ogre::Vector3 p = c->getPosition();
+                centre += p; ++cn;
+                if (c->isInCombatMode(true, true)) combat = true;
+            }
+        }
+        // Gone from the faction without a death we saw (eaten, sold, left behind dead).
+        for (size_t i = 0; i < g_order.size(); ++i)
+        {
+            Member& m = g_members[g_order[i]];
+            if (!m.present && m.alive)
+            {
+                m.alive = false; m.hp01 = 0;
+                ++g_deaths; events[0].push_back("DEATH"); events[1].push_back(m.name + " is gone");
+            }
+        }
+        if (size > g_maxSize) g_maxSize = size;
+        LeaveCriticalSection(&g_cs);
+
+        for (size_t i = 0; i < events[0].size(); ++i) Emit(events[0][i].c_str(), events[1][i]);
+
+        if (cn) centre /= (float)cn;
+        // Combat: who are we fighting?
+        if (combat && cn)
+        {
+            Character* near_[64];
+            const int n = World::CharactersNear(centre, 1500.0f, near_, 64);
+            std::map<std::string, int> fac; int enemies = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                Character* e = near_[i];
+                if (!e || e->isDead() || e->isDown() || e->isPlayerCharacter() || !World::HostileToPlayer(e)) continue;
+                ++enemies; ++fac[World::FactionName(e->getFaction())];
+            }
+            std::string best; int bn = 0;
+            for (std::map<std::string, int>::iterator f = fac.begin(); f != fac.end(); ++f)
+                if (f->second > bn) { bn = f->second; best = f->first; }
+            if (!g_combat && now - g_combatEndedAt > 20000) ++g_combatId;
+            if (!g_combat) { g_enemyFaction = best; }
+            if (!best.empty()) g_enemyFaction = best;
+            g_enemies = enemies;
+            g_combat = true;
+        }
+        else if (g_combat) { g_combat = false; g_enemies = 0; g_combatEndedAt = now; }
+
+        if (cn && (now - g_lastLocation > 10000 || g_lastLocation == 0))
+        {
+            g_lastLocation = now;
+            Towns::Info t[256];
+            const int n = Towns::List(t, 256);
+            float bd = 1e30f; std::string bname;
+            for (int i = 0; i < n; ++i)
+            {
+                const float d = t[i].pos.distance(centre);
+                if (d < bd) { bd = d; bname = t[i].name; }
+            }
+            g_location = (bd < 4000.0f && !bname.empty()) ? bname : "Wilderness";
+            if (g_haveCentre && g_lastCentre.distance(centre) > 150.0f) g_lastProgress = now;
+            g_lastCentre = centre; g_haveCentre = true;
+        }
+        g_activity = StatusLine();
+        if (g_activity.empty()) g_activity = Brain::Thoughts().substr(0, Brain::Thoughts().find('\n'));
+        g_goal = Goals::Name(Goals::Current()) + 6;   // skip "Goal: "
+
+        if (g_phase != P_LIVE) return;
+        // ---- end conditions
+        int alive = 0;
+        for (size_t i = 0; i < g_order.size(); ++i) if (g_members[g_order[i]].alive) ++alive;
+        if (g_order.size() && alive == 0) { End("wipe", "Everyone is dead. The run is over."); return; }
+        if (g_spec.maxGameDays > 0 && g_hours - g_hoursStart >= g_spec.maxGameDays * 24.0)
+        { End("timeout", "Survived " + Num(g_spec.maxGameDays) + " days. Time's up!"); return; }
+        if (able > 0) g_noneAbleSince = 0;
+        else if (!g_noneAbleSince) g_noneAbleSince = now;
+        if (g_noneAbleSince && now - g_noneAbleSince > 8 * 60000 && now - g_lastProgress > 8 * 60000)
+        { End("stalled", "Nobody left who can act. The run is over."); return; }
+        if (now - g_lastProgress > 20 * 60000)
+        { End("stalled", "The squad stopped moving. The run is over."); return; }
+    }
+
+    // ------------------------------------------------------ char editor hook
+    CharacterEditWindow* g_editor = NULL;
+    int g_editorChars = 0;
+    CharacterEditWindow* (*Editor_orig)(CharacterEditWindow*, const lektor<Character*>&, CharacterEditMode, const Ogre::vector<GameDataReference>::type*) = NULL;
+    CharacterEditWindow* Editor_hook(CharacterEditWindow* self, const lektor<Character*>& chars, CharacterEditMode mode, const Ogre::vector<GameDataReference>::type* races)
+    {
+        CharacterEditWindow* r = Editor_orig(self, chars, mode, races);
+        if (mode == EDIT_NEWGAME) { g_editor = self; g_editorChars = (int)chars.size(); Log("character editor opened, " + Num(g_editorChars) + " character(s)"); }
+        return r;
+    }
+    void (*EditorDtor_orig)(CharacterEditWindow*) = NULL;
+    void EditorDtor_hook(CharacterEditWindow* self)
+    {
+        if (self == g_editor) { g_editor = NULL; Log("character editor closed"); }
+        EditorDtor_orig(self);
+    }
+
+    bool WorldUp()
+    {
+        if (!ou || !ou->player) return false;
+        return ou->player->getAllPlayerCharacters().size() > 0 && ou->player->getCurrentActivePlatoon() != NULL;
+    }
+
+    Hunt::Targets TargetsOf(const std::string& s)
+    {
+        if (s == "bandits") return Hunt::T_BANDITS;
+        if (s == "patrols") return Hunt::T_PATROLS;
+        if (s == "bounties") return Hunt::T_BOUNTIES;
+        if (s == "fair") return Hunt::T_FAIR;
+        return Hunt::T_ANY;
+    }
+    Goals::Goal GoalOf(const std::string& s)
+    {
+        if (s == "GET_STRONG") return Goals::GET_STRONG;
+        if (s == "GET_RICH") return Goals::GET_RICH;
+        if (s == "CONQUER") return Goals::CONQUER;
+        if (s == "EXPLORE") return Goals::EXPLORE;
+        return Goals::GET_STRONG;
+    }
+
+    void ApplySpec()
+    {
+        srand(g_spec.seed);
+        Goals::Apply(GoalOf(g_spec.goal));
+        if (g_spec.hasDoctrine) Doctrine::SetTraits(g_spec.doctrine);
+        else
+        {
+            const int preset = Goals::DoctrineOf(Goals::Current());
+            if (preset >= 0) Doctrine::SetTraits(Doctrine::GetPreset((Doctrine::Preset)preset));
+        }
+        Hunt::SetMode(TargetsOf(g_spec.targets));
+        Activities::Set(Activities::CAMERA, true);
+        ActivePlatoon* sq = static_cast<ActivePlatoon*>(ou->player->getCurrentActivePlatoon());
+        if (sq && !g_spec.squadName.empty()) sq->setName(g_spec.squadName);
+        ou->setGameSpeed(g_spec.gameSpeed, false);
+        Autopilot_SetStreamMode(true);
+        Log("spec applied: goal " + g_spec.goal + ", targets " + g_spec.targets + ", squad '" + g_spec.squadName + "'");
+    }
+}
+
+void OnChronicle(int kind, const std::string& text)
+{
+    if (!g_active || g_phase != P_LIVE) return;
+    using namespace Chronicle;
+    const char* k = "OTHER";
+    switch (kind)
+    {
+    case FIGHT_WON: k = "FIGHT_WON"; break;   case FIGHT_LOST: k = "FIGHT_LOST"; break;
+    case DEATH: return;                       // counted from the squad itself
+    case RECRUIT: k = "RECRUIT"; break;       case CAPTURE: k = "CAPTURE"; break;
+    case BOUNTY: k = "BOUNTY"; break;         case SLAVE_SOLD: k = "SLAVE_SOLD"; break;
+    case LOOT: k = "LOOT"; break;             case TRADE: k = "TRADE"; break;
+    case ARRIVED: k = "ARRIVED"; break;       case TOWN_TAKEN: k = "TOWN_TAKEN"; break;
+    case ENSLAVED: k = "ENSLAVED"; break;     case ESCAPED: k = "ESCAPED"; break;
+    default: break;
+    }
+    Emit(k, text);
+}
+
+void Init()
+{
+    InitializeCriticalSection(&g_cs);
+    g_dir = KenshiDir() + "\\kenshibets";
+    const std::string path = g_dir + "\\run.json";
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fa)) return;
+    // A run.json left behind must never take over a normal game: only one
+    // written in the last 10 minutes counts (kb-launch writes it just before).
+    FILETIME nowFt; GetSystemTimeAsFileTime(&nowFt);
+    ULARGE_INTEGER a, b; a.LowPart = fa.ftLastWriteTime.dwLowDateTime; a.HighPart = fa.ftLastWriteTime.dwHighDateTime;
+    b.LowPart = nowFt.dwLowDateTime; b.HighPart = nowFt.dwHighDateTime;
+    if (b.QuadPart > a.QuadPart && (b.QuadPart - a.QuadPart) / 10000000ULL > 600)
+    { DebugLog("KB run.json is older than 10 minutes, ignoring it"); return; }
+
+    std::string j;
+    if (!ReadFile(path, j)) return;
+    double d;
+    if (Number(j, "runId", d)) g_spec.runId = (int)d;
+    std::string startObj;
+    Str(j, "id", g_spec.startId);
+    Str(j, "name", g_spec.startName);
+    Str(j, "save", g_spec.save);
+    Str(j, "goal", g_spec.goal);
+    Str(j, "fightTargets", g_spec.targets);
+    Str(j, "squadName", g_spec.squadName);
+    if (Number(j, "newGame", d)) g_spec.newGame = d != 0;
+    if (Number(j, "seed", d)) g_spec.seed = (unsigned)(long long)d;
+    if (Number(j, "gameSpeed", d)) g_spec.gameSpeed = (float)d;
+    if (Number(j, "maxRealMinutes", d)) g_spec.maxRealMinutes = (int)d;
+    if (Number(j, "maxGameDays", d)) g_spec.maxGameDays = (int)d;
+    if (j.find("\"doctrine\"") != std::string::npos)
+    {
+        Doctrine::Traits t;
+        if (Number(j, "aggression", d)) t.aggression = (float)d;
+        if (Number(j, "caution", d)) t.caution = (float)d;
+        if (Number(j, "greed", d)) t.greed = (float)d;
+        if (Number(j, "curiosity", d)) t.curiosity = (float)d;
+        if (Number(j, "loyalty", d)) t.loyalty = (float)d;
+        if (Number(j, "improvisation", d)) t.improvisation = (float)d;
+        g_spec.doctrine = t; g_spec.hasDoctrine = true;
+    }
+    if (g_spec.save.empty() && g_spec.startId.empty()) { ErrorLog("KB run.json names neither a save nor a start"); return; }
+    if (g_spec.save.empty()) g_spec.newGame = true;
+
+    g_active = true;
+    g_phase = P_LOADING;
+    Go(S_TITLE);
+    Chronicle::KeepFile(false);
+    DeleteFileA((g_dir + "\\go.txt").c_str());
+    Log("run " + Num(g_spec.runId) + " armed: " + (g_spec.newGame ? "new game '" + g_spec.startId + "'" : "save '" + g_spec.save + "'"));
+
+    if (g_spec.newGame)
+    {
+        if (KenshiLib::SUCCESS != KenshiLib::AddHook(KenshiLib::GetRealAddress(&CharacterEditWindow::_CONSTRUCTOR), Editor_hook, &Editor_orig))
+            ErrorLog("KB could not hook CharacterEditWindow");
+        if (KenshiLib::SUCCESS != KenshiLib::AddHook(KenshiLib::GetRealAddress(&CharacterEditWindow::_DESTRUCTOR), EditorDtor_hook, &EditorDtor_orig))
+            ErrorLog("KB could not hook ~CharacterEditWindow");
+    }
+    WriteState();
+}
+
+bool Active() { return g_active; }
+
+void Tick(ActivePlatoon* lead)
+{
+    if (!g_active || g_phase != P_LIVE) return;
+    g_lastTickAt = GetTickCount();
+    Snapshot(lead);
+}
+
+void Frame()
+{
+    if (!g_active) return;
+    const DWORD now = GetTickCount();
+    switch (g_stage)
+    {
+    case S_TITLE:
+        if (Autopilot_TitleSeen() && InStage() > 3000)
+        {
+            SaveManager* sm = SaveManager::getSingleton();
+            if (!sm) { ErrorLog("KB no SaveManager"); g_active = false; break; }
+            if (g_spec.newGame)
+            {
+                Log("starting a new game: " + g_spec.startId);
+                sm->newGame(g_spec.startId);
+                Go(S_NEWGAME_EDITOR);
+            }
+            else
+            {
+                Log("loading save " + g_spec.save);
+                sm->load(g_spec.save);
+                Go(S_WAIT_WORLD);
+            }
+        }
+        break;
+
+    case S_NEWGAME_EDITOR:
+        if (g_editor && InStage() > 4000)
+        {
+            Log("randomising the squad");
+            for (int i = 0; i < g_editorChars; ++i)
+            {
+                g_editor->randomiseAll(NULL);
+                if (g_editorChars > 1) g_editor->nextCharacter(NULL);
+            }
+            g_editor->confirmButton(NULL);
+            Go(S_WAIT_WORLD);
+        }
+        else if (WorldUp() && InStage() > 4000) Go(S_WAIT_WORLD);   // no editor for this start
+        else if (InStage() > 180000) { End("stalled", "The new game never started."); }
+        break;
+
+    case S_WAIT_WORLD:
+        if (WorldUp() && !g_editor) Go(S_SETTLE);
+        else if (g_editor && InStage() > 8000 && InStage() < 9000)
+        {
+            // confirm asked a question: answer it once.
+            Log("character editor still open after confirm, answering its question");
+            g_editor->confirmMessageCallback(1);
+            g_stageAt -= 1000;
+        }
+        else if (InStage() > 240000) End("stalled", "The world never loaded.");
+        break;
+
+    case S_SETTLE:
+        if (InStage() > 6000)
+        {
+            ApplySpec();
+            ou->userPause(true);
+            Snapshot(NULL);          // paused, so safe from this thread
+            g_catsStart = g_cats;
+            g_hoursStart = g_hours;
+            g_phase = P_READY;
+            Log("ready, waiting for go.txt with runId " + Num(g_spec.runId));
+            g_lastWrite = 0;
+            Go(S_GATE);
+        }
+        break;
+
+    case S_GATE:
+    {
+        if (ou && !ou->isPaused()) ou->userPause(true);
+        static DWORD lastPoll = 0;
+        if (now - lastPoll < 500) break;
+        lastPoll = now;
+        std::string go;
+        if (ReadFile(g_dir + "\\go.txt", go) && atoi(go.c_str()) == g_spec.runId && g_spec.runId != 0)
+        {
+            g_phase = P_LIVE;
+            g_liveAt = g_lastProgress = g_lastTickAt = now;
+            Autopilot_SetEnabled(true);
+            ou->userPause(false);
+            ou->setGameSpeed(g_spec.gameSpeed, false);
+            Emit("OTHER", (g_spec.squadName.empty() ? std::string("The squad") : g_spec.squadName) + " set out: " + g_spec.startName);
+            Log("go! run " + Num(g_spec.runId) + " is live");
+            g_lastWrite = 0;
+            Go(S_LIVE);
+        }
+        break;
+    }
+
+    case S_LIVE:
+    {
+        static DWORD lastWatch = 0;
+        if (now - lastWatch > 1000 && ou)
+        {
+            lastWatch = now;
+            // Anything that paused the game (a popup, a hotkey) is undone.
+            if (ou->isPaused())
+            {
+                static DWORD lastSaid = 0;
+                if (now - lastSaid > 30000) { lastSaid = now; Log("game was paused, unpausing"); }
+                ou->userPause(false);
+                ou->setGameSpeed(g_spec.gameSpeed, false);
+            }
+            else if (fabs(ou->getFrameSpeedMultiplier() - g_spec.gameSpeed) > 0.05f)
+                ou->setGameSpeed(g_spec.gameSpeed, false);
+        }
+        if (g_spec.maxRealMinutes > 0 && now - g_liveAt > (DWORD)g_spec.maxRealMinutes * 60000)
+            End("timeout", "Time's up! The squad made it to day " + Num(GameDay()) + ".");
+        else if (now - g_lastTickAt > 60000 && now - g_lastProgress > 8 * 60000)
+        {
+            // The autopilot stopped ticking (no squad left to drive).
+            const bool none = !ou || !ou->player || ou->player->getAllPlayerCharacters().size() == 0;
+            End(none ? "wipe" : "stalled", none ? "Everyone is gone. The run is over." : "The squad stopped responding. The run is over.");
+        }
+        break;
+    }
+    default: break;
+    }
+
+    if (now - g_lastWrite >= 2000 || g_lastWrite == 0)
+    {
+        g_lastWrite = now;
+        WriteState();
+    }
+}
+}

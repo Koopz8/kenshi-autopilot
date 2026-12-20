@@ -25,4 +25,6 @@ namespace Chronicle
     void StartSession(const std::string& label);
     void KeepFile(bool on);                 // off for self-test runs
     double GameHours();                     // in-game hours since the start
+    typedef void (*Listener)(int kind, const std::string& text);
+    void SetListener(Listener f);           // told about every Record (Kenshi Bets)
 }

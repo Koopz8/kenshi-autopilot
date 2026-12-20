@@ -6,6 +6,7 @@
 // different. If that doesn't feel real, nothing built on top of it will.
 
 #include "Chronicle.h"
+#include "KenshiBets.h"
 #include "Director.h"
 #include "Conquest.h"
 #include "Captivity.h"
@@ -300,6 +301,7 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
                                     || Conquest::Busy() || Captivity::Busy() || Journey::Travelling());
             Squads::Tick(thisptr, Brain::Busy() || Loot::Busy() || Trade::Busy());
             Chronicle::Tick(thisptr);
+            KenshiBets::Tick(thisptr);
             {
                 const lektor<Character*>& all = ou->player->getAllPlayerCharacters();
                 Character* pcs[64]; int pn = 0;
@@ -332,6 +334,14 @@ void Autopilot_SetEnabled(bool on)
     RefreshReadout();
 }
 bool Autopilot_PanelBuilt() { return g_enableButton != NULL; }
+// Kenshi Bets stream mode: no panel, no toggle button on screen.
+static bool g_streamMode = false;
+void Autopilot_SetStreamMode(bool on)
+{
+    g_streamMode = on;
+    if (g_window) g_window->setVisible(!on);
+    if (g_openButton) g_openButton->setVisible(!on);
+}
 static bool g_titleSeen = false;
 bool Autopilot_TitleSeen()   { return g_titleSeen; }
 
@@ -346,6 +356,7 @@ static void OnGuiFrame(float)
     static bool logged = false;
     if (!logged) { logged = true; DebugLog("frame clock running"); }
     if (SelfTest::Active()) SelfTest::Frame();
+    if (KenshiBets::Active()) KenshiBets::Frame();
 }
 
 // ---------------------------------------------------------------------------
@@ -381,7 +392,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     DebugLog("title screen up, building panel");
     {
         static bool subscribed = false;
-        if (SelfTest::Active() && !subscribed && MyGUI::Gui::getInstancePtr())
+        if ((SelfTest::Active() || KenshiBets::Active()) && !subscribed && MyGUI::Gui::getInstancePtr())
         {
             subscribed = true;
             MyGUI::Gui::getInstancePtr()->eventFrameStart += MyGUI::newDelegate(OnGuiFrame);
@@ -502,6 +513,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
     RefreshGoal();
     RefreshReadout();
+    if (g_streamMode || KenshiBets::Active()) { g_window->setVisible(false); g_openButton->setVisible(false); }
     DebugLog("panel built");
     }
     catch (const std::exception& e)
@@ -531,6 +543,8 @@ __declspec(dllexport) void startPlugin()
         ErrorLog("could not hook ActivePlatoon::periodicUpdate");
 
     SelfTest::Init();
+    KenshiBets::Init();
+    Chronicle::SetListener(KenshiBets::OnChronicle);
 
     DebugLog("Autopilot v2c (posture, reflexes, travel) loaded.");
 }

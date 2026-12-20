@@ -57,6 +57,8 @@ namespace
 }
 
 void KeepFile(bool on) { g_keepFile = on; }
+static Listener g_listener = NULL;
+void SetListener(Listener f) { g_listener = f; }
 
 void StartSession(const std::string& label)
 {
@@ -66,6 +68,7 @@ void StartSession(const std::string& label)
 
 void Record(Kind k, const std::string& text, int cats)
 {
+    if (g_listener) g_listener((int)k, text);
     if (k >= 0 && k < KIND_COUNT) ++g_count[k];
     if (cats > 0) g_cats += cats;
     // The same thing again within a couple of minutes folds into one line.
