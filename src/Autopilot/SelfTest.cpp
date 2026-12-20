@@ -1,6 +1,8 @@
 ﻿// SelfTest.cpp - see SelfTest.h. Written for the VC++ 2010 compiler: no
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
+#include "Goals.h"
+#include "Activities.h"
 #include "Training.h"
 #include "Captivity.h"
 #include "Conquest.h"
@@ -391,6 +393,19 @@ void Frame()
             }
             Hunt::SetMode(Hunt::T_ANY);
             Result(bad == 0, "fight target modes all named and searchable");
+
+            // Goals flip the right switches, then put everything back.
+            bool was[Activities::COUNT];
+            for (int a = 0; a < Activities::COUNT; ++a) was[a] = Activities::On((Activities::Id)a);
+            Goals::Apply(Goals::CONQUER);
+            const bool conquerOk = Activities::On(Activities::CONQUEST) && Hunt::Mode() == Hunt::T_PATROLS;
+            Goals::Apply(Goals::GET_STRONG);
+            const bool strongOk = Activities::On(Activities::TRAINING) && !Activities::On(Activities::CONQUEST) && Hunt::Mode() == Hunt::T_FAIR;
+            Goals::Apply(Goals::EXPLORE);
+            const bool exploreOk = !Activities::On(Activities::HUNT) && Activities::On(Activities::TRAVEL);
+            for (int a = 0; a < Activities::COUNT; ++a) Activities::Set((Activities::Id)a, was[a]);
+            Hunt::SetMode(Hunt::T_ANY); Goals::MarkCustom();
+            Result(conquerOk && strongOk && exploreOk, "goals set activities and fight targets");
         }
         Go(ST_BRAIN_KO);
         break;

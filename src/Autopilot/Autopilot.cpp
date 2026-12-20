@@ -10,6 +10,7 @@
 #include "Conquest.h"
 #include "Captivity.h"
 #include "Training.h"
+#include "Goals.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -161,10 +162,26 @@ namespace
     }
 
     MyGUI::Button* g_targetsButton = NULL;
+    MyGUI::Button* g_goalButton = NULL;
+    void RefreshGoal()
+    {
+        if (g_goalButton) g_goalButton->setCaption(Goals::Name(Goals::Current()));
+        if (g_targetsButton) g_targetsButton->setCaption(Hunt::ModeName(Hunt::Mode()));
+    }
+    void OnCycleGoal(MyGUI::WidgetPtr)
+    {
+        Goals::Cycle();
+        const int preset = Goals::DoctrineOf(Goals::Current());
+        if (preset >= 0) ApplyPresetToUI(Doctrine::GetPreset((Doctrine::Preset)preset));
+        RefreshActivities();
+        RefreshGoal();
+        RefreshReadout();
+    }
     void OnCycleTargets(MyGUI::WidgetPtr)
     {
         Hunt::CycleMode();
-        if (g_targetsButton) g_targetsButton->setCaption(Hunt::ModeName(Hunt::Mode()));
+        Goals::MarkCustom();
+        RefreshGoal();
         DebugLog(std::string("hunt: targets now ") + Hunt::ModeName(Hunt::Mode()));
     }
 
@@ -173,6 +190,8 @@ namespace
         const std::string& s = sender->getUserString("activity");
         if (s.empty()) return;
         Activities::Toggle((Activities::Id)atoi(s.c_str()));
+        Goals::MarkCustom();
+        RefreshGoal();
         RefreshActivities();
         RefreshReadout();
     }
@@ -180,6 +199,8 @@ namespace
     void OnToggleTravel(MyGUI::WidgetPtr)
     {
         Journey::SetEnabled(!Journey::Enabled());
+        Goals::MarkCustom();
+        RefreshGoal();
         RefreshActivities();
         RefreshReadout();
     }
@@ -388,7 +409,7 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
 
     step = "activities window";
     {
-        const int n = Activities::COUNT + 1;      // last row: who to pick fights with
+        const int n = Activities::COUNT + 2;      // last rows: the goal, who to pick fights with
         MyGUI::Window* aw = gui->createWidgetReal<MyGUI::Window>(
             SKIN_WINDOW, 0.29f, 0.14f, 0.13f, 0.06f + 0.045f * n,
             MyGUI::Align::Default, "Window", "AutopilotActivitiesWindow");
@@ -397,6 +418,14 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
         for (int i = 0; i < n; ++i)
         {
             if (i == Activities::COUNT)
+            {
+                g_goalButton = ac->createWidgetReal<MyGUI::Button>(
+                    SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
+                g_goalButton->setCaption(Goals::Name(Goals::Current()));
+                g_goalButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleGoal);
+                continue;
+            }
+            if (i == Activities::COUNT + 1)
             {
                 g_targetsButton = ac->createWidgetReal<MyGUI::Button>(
                     SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
