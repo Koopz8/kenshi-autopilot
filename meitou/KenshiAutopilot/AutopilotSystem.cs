@@ -50,7 +50,7 @@ sealed class AutopilotSystem : ITickSystem
         if (world.Tick >= _nextStatus)
         {
             _nextStatus = world.Tick + 30 * Second;
-            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, "
+            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, bodies={v.Bodies.Count} fought={_fought.Count} looted={_looted.Count}, "
                  + $"combat={v.InCombat}, retreating={_retreating}, heading={_townName ?? "-"}, {v.Money}c");
         }
         if (!_started)
@@ -63,9 +63,11 @@ sealed class AutopilotSystem : ITickSystem
                          + (v.Foes.Count(f => !f.Down) is int n && n > 0 ? $", {n} hostile nearby" : ""), _townName ?? "");
         if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
         FightBookkeeping(v, world.Tick);
+        foreach (var f in v.Foes) if (f.InCombat && !f.State && !f.Animal) _fought.Add(f.Id);
         if (Jobs.Retreat && Retreat(v, world.Tick)) { _doing = "Retreating"; return; }
         if (Medic(v, world.Tick)) { _doing = "Patching up the wounded"; return; }
         if (v.InCombat) { _doing = "Fighting"; return; }          // let the game's fighting run
+        if (Jobs.Loot && Loot(v, world.Tick)) { _doing = "Looting the beaten"; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
         if (Jobs.Travel) Travel(world, v);
         _doing = _townName is not null ? $"Walking to {_townName}" : "Looking around";
@@ -114,6 +116,28 @@ sealed class AutopilotSystem : ITickSystem
             _retreating = false; _pickedFight = false;
         }
         _wasFighting = v.InCombat;
+    }
+
+    // Everyone the squad has traded blows with; once they're down or dead and
+    // the fight is over, one of ours goes through their pockets.
+    readonly HashSet<CharacterId> _fought = new(), _looted = new();
+    long _lootUntil;
+
+    bool Loot(SquadView v, long tick)
+    {
+        if (tick < _lootUntil) return true;                      // give the last looter time to walk over
+        if (v.Foes.Any(f => !f.Down && !f.State && Vector3.Distance(f.Pos, v.Centre) < 1000)) return false;   // not with one still standing
+        var body = v.Bodies.Where(b => _fought.Contains(b.Id) && !_looted.Contains(b.Id))
+                           .OrderBy(b => Vector3.DistanceSquared(b.Pos, v.Centre)).FirstOrDefault();
+        if (body.Name is null) return false;
+        var looter = v.Up.Where(m => !_carriers.Contains(m.Id)).OrderBy(m => Vector3.DistanceSquared(m.Pos, body.Pos)).FirstOrDefault();
+        if (looter is null) return false;
+        _looted.Add(body.Id);
+        _c.Enqueue(new Meitou.Simulation.Carrying.LootOrder([looter.Id], body.Id) { Tick = tick + 1 });
+        _log.Record("loot", $"{looter.Name} goes through {body.Name}'s pockets");
+        _lootUntil = tick + 30 * 12;
+        if (_looted.Count > 500) _looted.Clear();
+        return true;
     }
 
     bool Retreat(SquadView v, long tick)

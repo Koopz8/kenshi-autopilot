@@ -30,7 +30,8 @@ sealed class Foe
 sealed class SquadView
 {
     public readonly List<Member> Members = new();
-    public readonly List<Foe> Foes = new();     // hostile, alive, within SenseRadius of the centre
+    public readonly List<Foe> Foes = new();
+    public readonly List<(CharacterId Id, string Name, Vector3 Pos)> Bodies = new();   // knocked out or dead, not ours, within BodyRadius     // hostile, alive, within SenseRadius of the centre
     public Vector3 Centre;
     public int Standing;
     public bool InCombat;
@@ -97,10 +98,14 @@ sealed class SquadView
         var states = StateFactions(world, pop);
         for (int s = 0; s < table.HighWater; s++)
         {
-            if (!hot[s].Alive || table.Cold(s) is not { } cold || cold.IsPlayer) continue;
+            if (table.Cold(s) is not { } cold || cold.IsPlayer) continue;
+            if (!hot[s].Alive && cold.Medical is not { Dead: true }) continue;
             var p = hot[s].Position;
             float dx = p.X - v.Centre.X, dz = p.Z - v.Centre.Z;
             if (dx * dx + dz * dz > r2) continue;
+            if (cold.Medical is { Incapacitated: true } med && !med.PlayingDead
+                && v.Members.Any(m => !m.Dead && Vector3.DistanceSquared(m.Pos, p) < BodyRadius * BodyRadius))
+                v.Bodies.Add((table.IdOf(s), cold.Name, p));
             if (cold.Medical is { Dead: true }) continue;
             bool fightsUs = combat?.FightsFaction(world, s, cold, faction) == true;
             // Hostile: fighting us, or a faction we know is at war with us. An
@@ -116,6 +121,8 @@ sealed class SquadView
         }
         return v;
     }
+
+    const float BodyRadius = 2000;
 
     static HashSet<int>? s_states;
     static HashSet<int> StateFactions(World world, PopulationSystem? pop)
