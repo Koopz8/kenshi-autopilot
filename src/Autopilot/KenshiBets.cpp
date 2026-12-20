@@ -756,12 +756,17 @@ void Frame()
                     // pressing the character arrows before that crashed the
                     // game (soak run 9102): wait for the button first.
                     MyGUI::Widget* r = FindNamed(g_editor, "randomiseallbutton");
-                    if (!r && now - g_editorAt < 30000) break;
+                    if ((!r || !r->getEnabled() || !r->getInheritedVisible()) && now - g_editorAt < 30000) break;
                     if (g_editorStep == 0) g_editorAt = now - 5000;   // space the rest from here
                     const bool ok = Press(r);
                     Log(std::string("randomise character ") + Num(g_editorStep / 2 + 1) + (ok ? "" : " (button not there)"));
                 }
-                else if (n > 1) Press(FindNamed(g_editor, "charrightarrow"));
+                else if (n > 1)
+                {
+                    MyGUI::Widget* a = FindNamed(g_editor, "charrightarrow");
+                    if ((!a || !a->getEnabled() || !a->getInheritedVisible()) && now - g_editorAt < 60000) break;   // not ready yet
+                    Press(a);
+                }
                 ++g_editorStep;
             }
             else
