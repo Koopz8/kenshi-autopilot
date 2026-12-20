@@ -55,11 +55,13 @@
     ],
     "squadSize": 1,
     "lines": {
-      "hours": 8,
+      "hours": 20,
       "days": 2
     },
     "source": "vanilla",
-    "soak": []
+    "soak": [
+      "wiped 23.9"
+    ]
   },
   {
     "id": "slaves",
@@ -214,11 +216,13 @@
     ],
     "squadSize": 1,
     "lines": {
-      "hours": 16,
+      "hours": 26,
       "days": 2
     },
     "source": "vanilla",
-    "soak": []
+    "soak": [
+      "wiped 31.0 (day 2)"
+    ]
   },
   {
     "id": "hive_exile",
