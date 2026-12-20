@@ -744,7 +744,7 @@ void Frame()
         break;
 
     case S_NEWGAME_EDITOR:
-        if (g_editor && now - g_editorAt > 5000 + 700 * (DWORD)g_editorStep)
+        if (g_editor && now - g_editorAt > 5000 + 1200 * (DWORD)g_editorStep)
         {
             // One button press per step, with time between, like a person.
             const int n = g_editorChars < 1 ? 1 : g_editorChars;
@@ -752,7 +752,13 @@ void Frame()
             {
                 if (g_editorStep % 2 == 0)
                 {
-                    const bool ok = Press(FindNamed(g_editor, "randomiseallbutton"));
+                    // The editor's widgets show a moment after it opens, and
+                    // pressing the character arrows before that crashed the
+                    // game (soak run 9102): wait for the button first.
+                    MyGUI::Widget* r = FindNamed(g_editor, "randomiseallbutton");
+                    if (!r && now - g_editorAt < 30000) break;
+                    if (g_editorStep == 0) g_editorAt = now - 5000;   // space the rest from here
+                    const bool ok = Press(r);
                     Log(std::string("randomise character ") + Num(g_editorStep / 2 + 1) + (ok ? "" : " (button not there)"));
                 }
                 else if (n > 1) Press(FindNamed(g_editor, "charrightarrow"));
