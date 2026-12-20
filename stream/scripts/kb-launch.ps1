@@ -53,6 +53,7 @@ $save = if ($run.save) { "$($run.save)" } else { 'kb_live' }
 $newGame = $true
 $startsFile = Join-Path $PSScriptRoot 'starts.json'
 $gameStartId = $null
+$gameStartIdFromRun = "$($run.gameStartId)"
 if (Test-Path $startsFile) {
     $start = @((Get-Content $startsFile -Raw | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.id -eq $startId } | Select-Object -First 1
     if ($start) {
@@ -71,6 +72,7 @@ if (Test-Path $startsFile) {
     }
 }
 if ($run.newGame -eq $true) { $newGame = $true }
+if ($newGame -and -not $startId -and -not $gameStartIdFromRun) { Write-Host "run file has no start.id" -ForegroundColor Red; Exit-KbLock; exit 2 }
 
 # The plugin reads its own copy. start.id stays the stream's id; the game's
 # own start record id (from starts.json) rides as gameStartId.
@@ -78,6 +80,7 @@ $spec = [ordered]@{}
 foreach ($pr in $run.PSObject.Properties) { $spec[$pr.Name] = $pr.Value }
 $spec['save'] = $(if ($newGame) { '' } else { $save })
 $spec['newGame'] = $newGame
+if ($gameStartIdFromRun) { $gameStartId = $gameStartIdFromRun }
 if (-not $gameStartId) { $gameStartId = $startId }
 $spec['gameStartId'] = $gameStartId
 ($spec | ConvertTo-Json -Depth 6) | Set-Content -Path (Join-Path $KbDir 'run.json') -Encoding ASCII

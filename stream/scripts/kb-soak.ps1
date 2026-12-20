@@ -15,6 +15,8 @@ param(
 $ErrorActionPreference = 'Continue'
 $soak = Join-Path $PSScriptRoot 'soak'
 New-Item -ItemType Directory -Force $soak | Out-Null
+# powershell -File passes a,b,c as one string: split it.
+$Starts = @($Starts | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $all = @((Get-Content (Join-Path $PSScriptRoot 'starts.json') -Raw | ConvertFrom-Json) | ForEach-Object { $_ })
 $rng = New-Object System.Random
 $goals = 'GET_STRONG', 'GET_RICH', 'CONQUER', 'EXPLORE'
