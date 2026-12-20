@@ -55,6 +55,11 @@ namespace
     const char* SKIN_BUTTON = "Kenshi_Button1";
     const char* SKIN_SCROLL = "Kenshi_ScrollBarH";
     const char* SKIN_TEXT   = "Kenshi_TextboxStandardText";
+    const char* SKIN_SMALL  = "Kenshi_TextboxStandardText_Small";
+    const char* FONT_SMALL  = "Kenshi_StandardFont_Small";
+
+    // Buttons default to a big painted font; the panel uses the small one.
+    void Small(MyGUI::Button* b) { if (b) b->setFontName(FONT_SMALL); }
 
     // NOTE: Kenshi's own MyGUI::Slider wrapper (kenshi/gui/MyGUI_Slider.h) is
     // reconstructed for LAYOUT ONLY — every one of its methods is no_addr, so a
@@ -74,6 +79,8 @@ namespace
     std::string     g_shownThoughts;
     MyGUI::Button*  g_enableButton = NULL;
     MyGUI::Button*  g_travelButton = NULL;
+    MyGUI::Button*  g_openButton = NULL;
+    MyGUI::Window*  g_window = NULL;
     std::string     g_shownStatus;
 
     std::string StatusText()
@@ -115,7 +122,9 @@ namespace
             g_sliders[i].value->setCaption(buf);
         }
         if (g_enableButton)
-            g_enableButton->setCaption(g_enabled ? "Autopilot: ON" : "Autopilot: OFF");
+            g_enableButton->setCaption(g_enabled ? "Engaged" : "Engage");
+        if (g_openButton)
+            g_openButton->setCaption(g_enabled ? "Autopilot *" : "Autopilot");
     }
 
     void OnSliderMoved(MyGUI::ScrollBar* sender, size_t pos)
@@ -157,12 +166,40 @@ namespace
     {
         for (int i = 0; i < Activities::COUNT; ++i)
             if (g_activityButtons[i])
-                g_activityButtons[i]->setCaption(std::string(Activities::Name((Activities::Id)i))
-                    + (Activities::On((Activities::Id)i) ? ": ON" : ": off"));
+            {
+                const bool on = Activities::On((Activities::Id)i);
+                g_activityButtons[i]->setCaption(std::string(on ? "[x] " : "[  ] ") + Activities::Name((Activities::Id)i));
+                g_activityButtons[i]->setStateSelected(on);
+            }
     }
 
     MyGUI::Button* g_targetsButton = NULL;
     MyGUI::Button* g_goalButton = NULL;
+    enum { TAB_STATUS, TAB_JOBS, TAB_DOCTRINE, TAB_STORY, TAB_COUNT };
+    MyGUI::Button* g_tabButtons[TAB_COUNT] = { 0 };
+    MyGUI::Widget* g_pages[TAB_COUNT] = { 0 };
+
+    void ShowTab(int t)
+    {
+        for (int i = 0; i < TAB_COUNT; ++i)
+        {
+            if (g_pages[i]) g_pages[i]->setVisible(i == t);
+            if (g_tabButtons[i]) g_tabButtons[i]->setStateSelected(i == t);
+        }
+    }
+    void OnTab(MyGUI::WidgetPtr sender)
+    {
+        const std::string& s = sender->getUserString("tab");
+        if (!s.empty()) ShowTab(atoi(s.c_str()));
+    }
+    void OnToggleWindow(MyGUI::WidgetPtr)
+    {
+        if (g_window) g_window->setVisible(!g_window->getVisible());
+    }
+    void OnWindowButton(MyGUI::Window* w, const std::string& name)
+    {
+        if (name == "close" && w) w->setVisible(false);
+    }
     void RefreshGoal()
     {
         if (g_goalButton) g_goalButton->setCaption(Goals::Name(Goals::Current()));
@@ -319,14 +356,14 @@ static MyGUI::ScrollBar* MakeSlider(MyGUI::Widget* parent, const char* label,
                                     float Doctrine::Traits::* field, float y)
 {
     MyGUI::TextBox* name = parent->createWidgetReal<MyGUI::TextBox>(
-        SKIN_TEXT, 0.04f, y, 0.44f, 0.045f, MyGUI::Align::Default);
+        SKIN_SMALL, 0.0f, y, 0.40f, 0.085f, MyGUI::Align::Default);
     name->setCaption(label);
 
     MyGUI::TextBox* val = parent->createWidgetReal<MyGUI::TextBox>(
-        SKIN_TEXT, 0.84f, y, 0.14f, 0.045f, MyGUI::Align::Default);
+        SKIN_SMALL, 0.88f, y, 0.12f, 0.085f, MyGUI::Align::Default);
 
     MyGUI::ScrollBar* bar = parent->createWidgetReal<MyGUI::ScrollBar>(
-        SKIN_SCROLL, 0.48f, y, 0.34f, 0.045f, MyGUI::Align::Default);
+        SKIN_SCROLL, 0.40f, y + 0.01f, 0.46f, 0.065f, MyGUI::Align::Default);
     bar->setScrollRange(101);                       // 0..100 inclusive
     bar->setScrollPosition((size_t)(Doctrine::Current().*field * 100.0f + 0.5f));
     bar->eventScrollChangePosition += MyGUI::newDelegate(OnSliderMoved);
@@ -357,107 +394,113 @@ TitleScreen* TitleScreen_hook(TitleScreen* thisptr)
     try
     {
     MyGUI::Gui* gui = MyGUI::Gui::getInstancePtr();
-    MyGUI::Window* w = gui->createWidgetReal<MyGUI::Window>(
-        SKIN_WINDOW, 0.02f, 0.14f, 0.26f, 0.66f,
-        MyGUI::Align::Default, "Window", "AutopilotDoctrineWindow");
-    w->setCaption("Autopilot — Doctrine");
-    MyGUI::Widget* client = w->getClientWidget();
 
-    step = "sliders";
-    g_sliderCount = 0;
-    MakeSlider(client, "Aggression",    &Doctrine::Traits::aggression,    0.025f);
-    MakeSlider(client, "Caution",       &Doctrine::Traits::caution,       0.08f);
-    MakeSlider(client, "Greed",         &Doctrine::Traits::greed,         0.135f);
-    MakeSlider(client, "Curiosity",     &Doctrine::Traits::curiosity,     0.19f);
-    MakeSlider(client, "Loyalty",       &Doctrine::Traits::loyalty,       0.245f);
-    MakeSlider(client, "Improvisation", &Doctrine::Traits::improvisation, 0.30f);
+    // One compact window with tabs, plus a small button that opens and
+    // closes it. The window's own X hides it too.
+    step = "toggle button";
+    g_openButton = gui->createWidgetReal<MyGUI::Button>(
+        SKIN_BUTTON, 0.004f, 0.30f, 0.075f, 0.032f, MyGUI::Align::Default, "Main", "AutopilotOpenButton");
+    Small(g_openButton);
+    g_openButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleWindow);
 
-    step = "preset buttons";
-    // Presets, two rows of three.
-    for (int i = 0; i < Doctrine::PRESET_COUNT; ++i)
+    step = "window";
+    g_window = gui->createWidgetReal<MyGUI::Window>(
+        SKIN_WINDOW, 0.004f, 0.335f, 0.21f, 0.46f,
+        MyGUI::Align::Default, "Window", "AutopilotWindow");
+    g_window->setCaption("Autopilot");
+    g_window->eventWindowButtonPressed += MyGUI::newDelegate(OnWindowButton);
+    MyGUI::Widget* client = g_window->getClientWidget();
+
+    step = "top row";
+    g_enableButton = client->createWidgetReal<MyGUI::Button>(
+        SKIN_BUTTON, 0.02f, 0.01f, 0.47f, 0.075f, MyGUI::Align::Default);
+    Small(g_enableButton);
+    g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
+    g_goalButton = client->createWidgetReal<MyGUI::Button>(
+        SKIN_BUTTON, 0.51f, 0.01f, 0.47f, 0.075f, MyGUI::Align::Default);
+    Small(g_goalButton);
+    g_goalButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleGoal);
+
+    step = "tabs";
+    const char* tabNames[TAB_COUNT] = { "Status", "Jobs", "Doctrine", "Story" };
+    for (int i = 0; i < TAB_COUNT; ++i)
     {
-        const float x = 0.04f + 0.31f * (i % 3);
-        const float y = 0.37f + 0.06f * (i / 3);
         MyGUI::Button* b = client->createWidgetReal<MyGUI::Button>(
-            SKIN_BUTTON, x, y, 0.29f, 0.052f, MyGUI::Align::Default);
-        b->setCaption(Doctrine::GetPresetName((Doctrine::Preset)i));
+            SKIN_BUTTON, 0.02f + 0.24f * i, 0.095f, 0.235f, 0.065f, MyGUI::Align::Default);
+        Small(b);
+        b->setCaption(tabNames[i]);
         char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
-        b->setUserString("preset", idx);
-        b->eventMouseButtonClick += MyGUI::newDelegate(OnPreset);
+        b->setUserString("tab", idx);
+        b->eventMouseButtonClick += MyGUI::newDelegate(OnTab);
+        g_tabButtons[i] = b;
+        g_pages[i] = client->createWidgetReal<MyGUI::Widget>(
+            "PanelEmpty", 0.02f, 0.17f, 0.96f, 0.82f, MyGUI::Align::Default);
     }
 
-    // Legibility line — design doc §7.5. Right now it only reports posture;
-    // once the planner exists this is where the FitnessSelector scores go.
-    step = "posture label";
-    g_postureLabel = client->createWidgetReal<MyGUI::TextBox>(
-        SKIN_TEXT, 0.04f, 0.50f, 0.92f, 0.10f, MyGUI::Align::Default);
-
-    // What the squad's reflexes are doing, newest line first.
-    step = "thought label";
-    g_thoughtLabel = client->createWidgetReal<MyGUI::TextBox>(
-        SKIN_TEXT, 0.04f, 0.61f, 0.92f, 0.24f, MyGUI::Align::Default);
-    g_thoughtLabel->setCaption(Brain::Thoughts());
-
-    g_enableButton = client->createWidgetReal<MyGUI::Button>(
-        SKIN_BUTTON, 0.04f, 0.87f, 0.55f, 0.08f, MyGUI::Align::Default);
-    g_enableButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleEnabled);
-
-    step = "travel button";
-    g_travelButton = client->createWidgetReal<MyGUI::Button>(
-        SKIN_BUTTON, 0.61f, 0.87f, 0.35f, 0.08f, MyGUI::Align::Default);
-    g_travelButton->eventMouseButtonClick += MyGUI::newDelegate(OnToggleTravel);
-
-    step = "activities window";
+    step = "status page";
     {
-        const int n = Activities::COUNT + 2;      // last rows: the goal, who to pick fights with
-        MyGUI::Window* aw = gui->createWidgetReal<MyGUI::Window>(
-            SKIN_WINDOW, 0.29f, 0.14f, 0.13f, 0.06f + 0.045f * n,
-            MyGUI::Align::Default, "Window", "AutopilotActivitiesWindow");
-        aw->setCaption("Activities");
-        MyGUI::Widget* ac = aw->getClientWidget();
+        MyGUI::Widget* pg = g_pages[TAB_STATUS];
+        g_postureLabel = pg->createWidgetReal<MyGUI::TextBox>(SKIN_SMALL, 0.0f, 0.0f, 1.0f, 0.40f, MyGUI::Align::Default);
+        g_thoughtLabel = pg->createWidgetReal<MyGUI::TextBox>(SKIN_SMALL, 0.0f, 0.42f, 1.0f, 0.58f, MyGUI::Align::Default);
+        g_thoughtLabel->setCaption(Brain::Thoughts());
+    }
+
+    step = "jobs page";
+    {
+        MyGUI::Widget* pg = g_pages[TAB_JOBS];
+        const int n = Activities::COUNT;
+        const int rows = (n + 1) / 2;
+        const float rowH = 0.86f / rows;
         for (int i = 0; i < n; ++i)
         {
-            if (i == Activities::COUNT)
-            {
-                g_goalButton = ac->createWidgetReal<MyGUI::Button>(
-                    SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
-                g_goalButton->setCaption(Goals::Name(Goals::Current()));
-                g_goalButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleGoal);
-                continue;
-            }
-            if (i == Activities::COUNT + 1)
-            {
-                g_targetsButton = ac->createWidgetReal<MyGUI::Button>(
-                    SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
-                g_targetsButton->setCaption(Hunt::ModeName(Hunt::Mode()));
-                g_targetsButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleTargets);
-                continue;
-            }
-            MyGUI::Button* b = ac->createWidgetReal<MyGUI::Button>(
-                SKIN_BUTTON, 0.05f, 0.02f + 0.96f * i / n, 0.90f, 0.90f / n, MyGUI::Align::Default);
+            MyGUI::Button* b = pg->createWidgetReal<MyGUI::Button>(
+                SKIN_BUTTON, (i % 2) ? 0.505f : 0.0f, rowH * (i / 2), 0.495f, rowH * 0.92f, MyGUI::Align::Default);
+            Small(b);
             char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
             b->setUserString("activity", idx);
             b->eventMouseButtonClick += MyGUI::newDelegate(OnToggleActivity);
             g_activityButtons[i] = b;
         }
+        g_targetsButton = pg->createWidgetReal<MyGUI::Button>(
+            SKIN_BUTTON, 0.0f, 0.88f, 1.0f, 0.11f, MyGUI::Align::Default);
+        Small(g_targetsButton);
+        g_targetsButton->eventMouseButtonClick += MyGUI::newDelegate(OnCycleTargets);
         RefreshActivities();
     }
 
-    step = "chronicle window";
+    step = "doctrine page";
     {
-        MyGUI::Window* cw = gui->createWidgetReal<MyGUI::Window>(
-            SKIN_WINDOW, 0.43f, 0.14f, 0.30f, 0.40f,
-            MyGUI::Align::Default, "Window", "AutopilotChronicleWindow");
-        cw->setCaption("Chronicle");
-        g_chronicleLabel = cw->getClientWidget()->createWidgetReal<MyGUI::TextBox>(
-            SKIN_TEXT, 0.03f, 0.02f, 0.94f, 0.96f, MyGUI::Align::Stretch);
-        // No in-game clock exists on the title screen (reading it crashed), so
-        // the tally waits for the first tick.
-        g_chronicleLabel->setCaption("The squad's story starts when a game is loaded.");
+        MyGUI::Widget* pg = g_pages[TAB_DOCTRINE];
+        g_sliderCount = 0;
+        MakeSlider(pg, "Aggression",    &Doctrine::Traits::aggression,    0.00f);
+        MakeSlider(pg, "Caution",       &Doctrine::Traits::caution,       0.10f);
+        MakeSlider(pg, "Greed",         &Doctrine::Traits::greed,         0.20f);
+        MakeSlider(pg, "Curiosity",     &Doctrine::Traits::curiosity,     0.30f);
+        MakeSlider(pg, "Loyalty",       &Doctrine::Traits::loyalty,       0.40f);
+        MakeSlider(pg, "Improvisation", &Doctrine::Traits::improvisation, 0.50f);
+        for (int i = 0; i < Doctrine::PRESET_COUNT; ++i)
+        {
+            MyGUI::Button* b = pg->createWidgetReal<MyGUI::Button>(
+                SKIN_BUTTON, 0.333f * (i % 3), 0.64f + 0.13f * (i / 3), 0.325f, 0.115f, MyGUI::Align::Default);
+            Small(b);
+            b->setCaption(Doctrine::GetPresetName((Doctrine::Preset)i));
+            char idx[8]; sprintf_s(idx, sizeof(idx), "%d", i);
+            b->setUserString("preset", idx);
+            b->eventMouseButtonClick += MyGUI::newDelegate(OnPreset);
+        }
     }
 
+    step = "story page";
+    g_chronicleLabel = g_pages[TAB_STORY]->createWidgetReal<MyGUI::TextBox>(
+        SKIN_SMALL, 0.0f, 0.0f, 1.0f, 1.0f, MyGUI::Align::Default);
+    // No in-game clock exists on the title screen (reading it crashed), so
+    // the tally waits for the first tick.
+    g_chronicleLabel->setCaption("The squad's story starts when a game is loaded.");
+
     step = "readout";
+    ShowTab(TAB_STATUS);
     Doctrine::SetTraits(Doctrine::GetPreset(Doctrine::PRESET_BALANCED));
+    RefreshGoal();
     RefreshReadout();
     DebugLog("panel built");
     }
