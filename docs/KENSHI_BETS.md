@@ -78,3 +78,18 @@ Stream keys are left for you to paste in:
   - YouTube: `rtmp://a.rtmp.youtube.com/live2`.
   - Kick: the RTMPS URL and key from Kick's dashboard, under Settings >
     Stream URL & Key.
+
+## Betting lines in starts.json
+
+At game speed 3 a 20-minute run covers about 33 in-game hours (day 2), so a
+"survives N days" bet past day 2 can never be settled. Each start has:
+
+- `lines.hours`: over/under line for "the squad is still alive after N game hours".
+  Set from the soak runs so each side has a real chance.
+- `lines.days`: 2, i.e. "reaches day 2" (survives the full run).
+- `soak`: what happened in the test runs (`+` = still alive when time ran out).
+
+Soak results, 12/20/2026, 3x speed: early wipes for Guy with a dog (4 h), Cannibal Hunters (6 h),
+Holy Sword (11 h), Hive Exile (16 h) and Nobodies (19 h); full-length survival for Empire Citizen (x2),
+Son of a Captain, Wandering Trader and The Slaves (30/31 escaped). Raise `maxRealMinutes` in run.json
+for longer runs and longer day lines.
