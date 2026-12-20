@@ -19,6 +19,7 @@ sealed class AutopilotSystem : ITickSystem
     readonly PopulationSystem? _pop;
     long _next;
     bool _started, _allDown;
+    string _doing = "Getting started";
     long _nextStatus;
 
     // Travel
@@ -58,13 +59,16 @@ sealed class AutopilotSystem : ITickSystem
             _log.Record("start", $"Autopilot engaged: {v.Members.Count(m => !m.Dead)} in the squad, {v.Money} cats");
         }
 
-        if (PlayDead(v, world.Tick)) return;
+        Shown.Set(_doing, $"{v.Standing} of {v.Members.Count(m => !m.Dead)} standing, {v.Money} cats"
+                         + (v.Foes.Count(f => !f.Down) is int n && n > 0 ? $", {n} hostile nearby" : ""), _townName ?? "");
+        if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
         FightBookkeeping(v, world.Tick);
-        if (Retreat(v, world.Tick)) return;
-        if (Medic(v, world.Tick)) return;
-        if (v.InCombat) return;                         // let the game's fighting run
-        if (PickFight(v, world.Tick)) return;
-        Travel(world, v);
+        if (Jobs.Retreat && Retreat(v, world.Tick)) { _doing = "Retreating"; return; }
+        if (Medic(v, world.Tick)) { _doing = "Patching up the wounded"; return; }
+        if (v.InCombat) { _doing = "Fighting"; return; }          // let the game's fighting run
+        if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
+        if (Jobs.Travel) Travel(world, v);
+        _doing = _townName is not null ? $"Walking to {_townName}" : "Looking around";
     }
 
     // --- Playing dead --------------------------------------------------------
@@ -137,6 +141,7 @@ sealed class AutopilotSystem : ITickSystem
     bool Medic(SquadView v, long tick)
     {
         if (v.InCombat && !_retreating) return false;
+        if (!Jobs.Medic) return CarryDown(v, tick);
         // Patch up anyone bleeding, then anyone down who hasn't been seen to.
         var patient = v.Members.Where(m => !m.Dead && (m.Bleeding || (m.Down && tick - _treated.GetValueOrDefault(m.Id, -1_000_000) > 120 * Second)))
                                .OrderByDescending(m => m.Bleeding).ThenBy(m => m.Blood).FirstOrDefault();
@@ -150,8 +155,14 @@ sealed class AutopilotSystem : ITickSystem
             _c.Enqueue(new TreatOrder([medic.Id], patient.Id) { Tick = tick + 1 });
             return true;
         }
-        // Treated but still out cold: someone carries them so the squad can
-        // move on rather than wait it out in the open.
+        return CarryDown(v, tick);
+    }
+
+    // Treated but still out cold: someone carries them so the squad can
+    // move on rather than wait it out in the open.
+    bool CarryDown(SquadView v, long tick)
+    {
+        if (!Jobs.Carry) return false;
         var down = v.Members.Where(m => !m.Dead && m.Down && !_carried.ContainsKey(m.Id)).ToList();
         foreach (var d in down)
         {

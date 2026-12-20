@@ -20,15 +20,18 @@ public sealed class AutopilotMod : IMod
 {
     internal static volatile bool Engaged = true;
 
+    internal static void Toggle(Chronicle log)
+    {
+        Engaged = !Engaged;
+        log.Note(Engaged ? "Autopilot engaged" : "Autopilot disengaged");
+    }
+
     public void Initialize(ModContext c)
     {
         var chronicle = new Chronicle(c);
         c.AddSystem("autopilot", b => new AutopilotSystem(c, chronicle, b.Find<PopulationSystem>()), SystemAnchor.End);
-        c.AddKeyAction("toggle", "Autopilot: engage / disengage", _ =>
-        {
-            Engaged = !Engaged;
-            chronicle.Note(Engaged ? "Autopilot engaged" : "Autopilot disengaged");
-        }, Binding.Of(Key.P).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
+        Panel.Register(c, chronicle);
+        c.AddKeyAction("toggle", "Autopilot: engage / disengage", _ => Toggle(chronicle), Binding.Of(Key.P).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
         c.Log("loaded; Ctrl+Shift+P engages and disengages");
     }
 }

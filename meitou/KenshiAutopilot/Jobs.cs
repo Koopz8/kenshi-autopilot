@@ -1,0 +1,30 @@
+// What the autopilot is allowed to do, switched from the panel's Jobs tab,
+// and what it's doing now, for the panel to show. The panel draws on the
+// render thread while the world ticks, so this is the only state they share.
+
+namespace KenshiAutopilot;
+
+static class Jobs
+{
+    public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Travel = true;
+
+    public static readonly (string Name, string Tip, Func<bool> Get, Action<bool> Set)[] All =
+    [
+        ("Retreat",      "Run when the fight is going badly",                 () => Retreat,  v => Retreat = v),
+        ("Medic",        "Patch up anyone bleeding or knocked out",           () => Medic,    v => Medic = v),
+        ("Carry",        "Pick up members who stay knocked out",              () => Carry,    v => Carry = v),
+        ("Play dead",    "Get up from playing dead and run when it's safe",   () => PlayDead, v => PlayDead = v),
+        ("Pick fights",  "Attack bandits the squad should beat",              () => Fights,   v => Fights = v),
+        ("Travel",       "Walk to towns it hasn't seen lately",               () => Travel,   v => Travel = v),
+    ];
+}
+
+static class Shown
+{
+    static readonly object Lock = new();
+    static string _doing = "Waiting for a game", _squad = "", _heading = "";
+
+    public static void Set(string doing, string squad, string heading) { lock (Lock) { _doing = doing; _squad = squad; _heading = heading; } }
+    public static void Doing(string doing) { lock (Lock) _doing = doing; }
+    public static (string Doing, string Squad, string Heading) Get() { lock (Lock) return (_doing, _squad, _heading); }
+}
