@@ -62,12 +62,12 @@ static class Panel
         (string, string)[] tally =
         [
             ("Fights won", "fight_won"), ("Fights picked", "fight_picked"), ("Retreats", "retreat"),
-            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"),
+            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"), ("Trips to a trader", "trade"), ("Looted", "loot"),
         ];
         float half = r.Width / 2;
         for (int i = 0; i < tally.Length; i++)
             ui.KeyValue(new UiRect(r.X + (i % 2) * half, y + (i / 2) * 24, half - 10, 22), tally[i].Item1, log.Count(tally[i].Item2).ToString());
-        y += 3 * 24 + 6;
+        y += (tally.Length + 1) / 2 * 24 + 6;
         foreach (var line in log.Recent(Math.Max(0, (int)((r.Y + r.Height - y) / 15))))
         { ui.Text(Fit(line, 60), r.X, y, 10, Dim); y += 15; }
     }
