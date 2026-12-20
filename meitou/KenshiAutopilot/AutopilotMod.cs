@@ -1,0 +1,34 @@
+// Kenshi Autopilot for Meitou: the squad plays itself.
+//
+// A port of the RE_Kenshi plugin (src/Autopilot). One tick system looks at the
+// player's lead squad every second and, in order of urgency:
+//   retreat  - a fight going badly: everyone standing runs from the enemy
+//   medic    - after a fight: the healthiest member patches up the worst
+//   fight    - picks fights it can win with hostiles nearby
+//   travel   - otherwise walks to a town it hasn't seen lately
+// Everything it does goes in the chronicle (autopilot_chronicle.txt in the
+// mod folder) and the log. Ctrl+Shift+P engages and disengages it.
+
+using Meitou.Game.Host.Input;
+using Meitou.Modding;
+using Meitou.Simulation;
+using Meitou.Simulation.Population;
+
+namespace KenshiAutopilot;
+
+public sealed class AutopilotMod : IMod
+{
+    internal static volatile bool Engaged = true;
+
+    public void Initialize(ModContext c)
+    {
+        var chronicle = new Chronicle(c);
+        c.AddSystem("autopilot", b => new AutopilotSystem(c, chronicle, b.Find<PopulationSystem>()), SystemAnchor.End);
+        c.AddKeyAction("toggle", "Autopilot: engage / disengage", _ =>
+        {
+            Engaged = !Engaged;
+            chronicle.Note(Engaged ? "Autopilot engaged" : "Autopilot disengaged");
+        }, Binding.Of(Key.P).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
+        c.Log("loaded; Ctrl+Shift+P engages and disengages");
+    }
+}

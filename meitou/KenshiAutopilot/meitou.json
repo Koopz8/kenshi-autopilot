@@ -1,0 +1,9 @@
+{
+  // Kenshi Autopilot, Meitou port. https://github.com/Koopz8/kenshi-autopilot
+  "id": "kenshi-autopilot",
+  "apiVersion": 9,
+  "version": "0.1.0",
+  "assemblies": ["KenshiAutopilot.dll"],
+  "entry": "KenshiAutopilot.AutopilotMod",
+  "gameVersion": "0.39.1"
+}

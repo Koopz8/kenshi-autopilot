@@ -1,0 +1,210 @@
+// The autopilot's brain on Meitou: one decision per game second for the lead
+// squad. Orders go through ModContext.Enqueue, the same commands the player's
+// clicks make, so the game's own AI carries them out.
+
+using System.Numerics;
+using Meitou.Modding;
+using Meitou.Simulation;
+using Meitou.Simulation.Combat;
+using Meitou.Simulation.FirstAid;
+using Meitou.Simulation.Population;
+using Meitou.Simulation.Towns;
+
+namespace KenshiAutopilot;
+
+sealed class AutopilotSystem : ITickSystem
+{
+    readonly ModContext _c;
+    readonly Chronicle _log;
+    readonly PopulationSystem? _pop;
+    long _next;
+    bool _started, _allDown;
+    long _nextStatus;
+
+    // Travel
+    string? _townName; Vector3 _townPos; long _travelSince; float _bestDist;
+    readonly Queue<string> _visited = new();
+    // Fights
+    bool _wasFighting, _retreating, _pickedFight;
+    long _retreatOrdered, _attackOrdered, _treatOrdered;
+    int _foesAtStart;
+
+    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; }
+
+    const int Second = 30;
+
+    public void SlowWorld(World world)
+    {
+        if (world.Tick < _next) return;
+        _next = world.Tick + Second;
+        _log.Hours = world.GameHours;
+        if (!AutopilotMod.Engaged) return;
+        var v = SquadView.Read(world, _pop);
+        if (v is null || v.Members.Count == 0)
+        {
+            if (!_allDown && _started) { _allDown = true; _log.Record("all_down", "Everyone is down. Waiting to see who gets up"); }
+            return;
+        }
+        if (_allDown) { _allDown = false; _log.Record("back_up", "Someone's back on their feet"); }
+        if (world.Tick >= _nextStatus)
+        {
+            _nextStatus = world.Tick + 30 * Second;
+            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, "
+                 + $"combat={v.InCombat}, retreating={_retreating}, heading={_townName ?? "-"}, {v.Money}c");
+        }
+        if (!_started)
+        {
+            _started = true;
+            _log.Record("start", $"Autopilot engaged: {v.Members.Count(m => !m.Dead)} in the squad, {v.Money} cats");
+        }
+
+        FightBookkeeping(v, world.Tick);
+        if (Retreat(v, world.Tick)) return;
+        if (Medic(v, world.Tick)) return;
+        if (v.InCombat) return;                         // let the game's fighting run
+        if (PickFight(v, world.Tick)) return;
+        Travel(world, v);
+    }
+
+    // --- Fights -------------------------------------------------------------
+
+    void FightBookkeeping(SquadView v, long tick)
+    {
+        if (v.InCombat && !_wasFighting) _foesAtStart = v.Foes.Count(f => !f.Down);
+        if (!v.InCombat && _wasFighting)
+        {
+            int downFoes = v.Foes.Count(f => f.Down);
+            if (_retreating) _log.Record("fight_lost", "Lost a fight and got away");
+            else if (v.Standing > 0) _log.Record("fight_won", downFoes > 0 ? $"Won a fight, {downFoes} enemies down" : "Came out of a fight on top");
+            _retreating = false; _pickedFight = false;
+        }
+        _wasFighting = v.InCombat;
+    }
+
+    bool Retreat(SquadView v, long tick)
+    {
+        if (!v.InCombat || v.Members.Count == 0) return false;
+        int alive = v.Members.Count(m => !m.Dead);
+        float standingShare = alive == 0 ? 0 : (float)v.Standing / alive;
+        int foesUp = v.Foes.Count(f => !f.Down);
+        bool losing = standingShare < 0.5f || (foesUp >= 2 * Math.Max(1, v.Standing) && standingShare < 0.8f);
+        if (!losing) return false;
+        if (!_retreating) _log.Record("retreat", $"Outnumbered ({v.Standing} standing against {foesUp}). Running for it");
+        _retreating = true;
+        if (tick - _retreatOrdered < 8 * Second) return true;
+        _retreatOrdered = tick;
+        var away = v.Centre - v.FoeCentre(true); away.Y = 0;
+        if (away.LengthSquared() < 1) away = new Vector3(1, 0, 0);
+        var to = v.Centre + Vector3.Normalize(away) * 1800f;
+        var up = v.Up.Select(m => m.Id).ToList();
+        if (up.Count > 0) _c.Enqueue(new MoveOrder(up, to) { Tick = tick + 1 });
+        return true;
+    }
+
+    readonly Dictionary<CharacterId, long> _treated = new();
+
+    bool Medic(SquadView v, long tick)
+    {
+        if (v.InCombat && !_retreating) return false;
+        // Patch up anyone bleeding, then anyone down who hasn't been seen to.
+        var patient = v.Members.Where(m => !m.Dead && (m.Bleeding || (m.Down && tick - _treated.GetValueOrDefault(m.Id, -1_000_000) > 120 * Second)))
+                               .OrderByDescending(m => m.Bleeding).ThenBy(m => m.Blood).FirstOrDefault();
+        if (patient is not null)
+        {
+            var medic = v.Up.Where(m => m.Id != patient.Id && !m.InCombat).OrderBy(m => SquadView.Flat(m.Pos, patient.Pos)).FirstOrDefault();
+            if (medic is null) return false;
+            if (tick - _treatOrdered < 10 * Second) return true;
+            _treatOrdered = tick; _treated[patient.Id] = tick;
+            _log.Record("medic", $"{medic.Name} patches up {patient.Name}");
+            _c.Enqueue(new TreatOrder([medic.Id], patient.Id) { Tick = tick + 1 });
+            return true;
+        }
+        // Treated but still out cold: someone carries them so the squad can
+        // move on rather than wait it out in the open.
+        var down = v.Members.Where(m => !m.Dead && m.Down && !_carried.ContainsKey(m.Id)).ToList();
+        foreach (var d in down)
+        {
+            var carrier = v.Up.Where(m => !m.InCombat && !_carriers.Contains(m.Id)).OrderBy(m => SquadView.Flat(m.Pos, d.Pos)).FirstOrDefault();
+            if (carrier is null) break;
+            _carried[d.Id] = carrier.Id; _carriers.Add(carrier.Id);
+            _log.Record("carry", $"{carrier.Name} picks up {d.Name}");
+            _c.Enqueue(new Meitou.Simulation.Carrying.PickUpOrder([carrier.Id], d.Id) { Tick = tick + 1 });
+        }
+        // Forget carries once the patient is up again.
+        foreach (var id in _carried.Keys.ToList())
+            if (v.Members.FirstOrDefault(m => m.Id == id) is not { Down: true }) { _carriers.Remove(_carried[id]); _carried.Remove(id); }
+        return false;
+    }
+
+    readonly Dictionary<CharacterId, CharacterId> _carried = new();
+    readonly HashSet<CharacterId> _carriers = new();
+
+    bool PickFight(SquadView v, long tick)
+    {
+        if (v.Standing == 0 || v.Members.Any(m => !m.Dead && (m.Down || m.Bleeding))) return false;
+        if (tick - _attackOrdered < 15 * Second) return _pickedFight;
+        var foes = v.Foes.Where(f => !f.Down && !f.Animal).ToList();
+        if (foes.Count == 0) return false;
+        // Only fights it should win: no more of them than us, and close by.
+        var target = foes.OrderBy(f => SquadView.Flat(f.Pos, v.Centre)).First();
+        int near = foes.Count(f => SquadView.Flat(f.Pos, target.Pos) < 800f);
+        if (near > v.Standing || SquadView.Flat(target.Pos, v.Centre) > 1500f) return false;
+        _attackOrdered = tick; _pickedFight = true;
+        _log.Record("fight_picked", $"Picked a fight with {target.Name} ({near} of them, {v.Standing} of us)");
+        _c.Enqueue(new AttackOrder(v.Up.Select(m => m.Id).ToList(), target.Id) { Tick = tick + 1 });
+        return true;
+    }
+
+    // --- Travel -------------------------------------------------------------
+
+    void Travel(World world, SquadView v)
+    {
+        long tick = world.Tick;
+        if (_townName is not null)
+        {
+            float d = SquadView.Flat(v.Centre, _townPos);
+            if (d < 600f)
+            {
+                _log.Record("arrived", $"Arrived at {_townName}");
+                Remember(_townName);
+                _townName = null;
+                _travelSince = tick + 60 * Second;     // look around a minute before moving on
+                return;
+            }
+            if (d < _bestDist - 100f) { _bestDist = d; _travelSince = tick; }
+            if (tick - _travelSince > 90 * Second)
+            {
+                _log.Record("stuck", $"Can't get to {_townName}, trying elsewhere");
+                Remember(_townName); _townName = null;
+                return;
+            }
+            if ((tick / Second) % 20 == 0) Order(v, _townPos, tick);   // re-issue now and then in case it was dropped
+            return;
+        }
+        if (tick < _travelSince) return;
+
+        var towns = TownReport.Entries(world, _pop?.Data);
+        var pick = towns.Where(t => !t.Name.Contains("Nest", StringComparison.OrdinalIgnoreCase)
+                                    && !_visited.Contains(t.Name)
+                                    && SquadView.Flat(t.Position, v.Centre) > t.Radius)
+                        .OrderBy(t => SquadView.Flat(t.Position, v.Centre))
+                        .FirstOrDefault();
+        if (pick is null) { _visited.Clear(); return; }
+        _townName = pick.Name; _townPos = pick.Position;
+        _bestDist = SquadView.Flat(v.Centre, _townPos); _travelSince = tick;
+        _log.Record("travel", $"Setting off for {pick.Name}");
+        Order(v, _townPos, tick);
+    }
+
+    void Remember(string town)
+    {
+        _visited.Enqueue(town);
+        while (_visited.Count > 6) _visited.Dequeue();
+    }
+
+    void Order(SquadView v, Vector3 to, long tick)
+    {
+        var who = v.Members.Where(m => !m.Dead && !m.Down).Select(m => m.Id).ToList();
+        if (who.Count > 0) _c.Enqueue(new MoveOrder(who, to) { Tick = tick + 1 });
+    }
+}
