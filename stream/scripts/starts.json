@@ -208,21 +208,5 @@
    "days": 7
   },
   "source": "vanilla"
- },
- {
-  "id": "hungover_ninja",
-  "name": "The Hungover Ninja",
-  "gameStartId": "5425-gamedata.base",
-  "blurb": "A ninja wakes up at Stone Camp with no memory and no cats.",
-  "templates": [],
-  "tags": [
-   "solo",
-   "hard"
-  ],
-  "squadSize": 1,
-  "lines": {
-   "days": 4
-  },
-  "source": "vanilla"
  }
 ]

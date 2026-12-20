@@ -334,7 +334,7 @@ namespace
             int limbs = 0;
             for (int l = 0; l < 4; ++l)
                 if (c->medical.getLimbState((RobotLimbs::Limb)l) == LIMB_STUMP) ++limbs;
-            m.limbs = limbs;
+            if (m.alive || !wasAlive) m.limbs = limbs; else m.limbs = wasLimbs;
             const float mb = c->medical.getMaxBlood();
             m.hp01 = mb > 0 ? c->medical.blood / mb : 0.0f;
             if (m.hp01 < 0) m.hp01 = 0; if (m.hp01 > 1) m.hp01 = 1;
@@ -343,7 +343,7 @@ namespace
             {
                 if (wasAlive && !m.alive) { ++g_deaths; events[0].push_back("DEATH"); events[1].push_back(m.name + " died"); }
                 else if (m.alive && m.down && !wasDown) { ++g_knockouts; events[0].push_back("KNOCKOUT"); events[1].push_back(m.name + " was knocked out"); }
-                if (limbs > wasLimbs)
+                if (limbs > wasLimbs && m.alive && wasAlive)   // not a corpse being cut up
                 {
                     g_limbsLost += limbs - wasLimbs;
                     events[0].push_back("LIMB_LOST");
@@ -755,7 +755,7 @@ void Frame()
                     const bool ok = Press(FindNamed(g_editor, "randomiseallbutton"));
                     Log(std::string("randomise character ") + Num(g_editorStep / 2 + 1) + (ok ? "" : " (button not there)"));
                 }
-                else if (n > 1) g_editor->nextCharacter(NULL);
+                else if (n > 1) Press(FindNamed(g_editor, "charrightarrow"));
                 ++g_editorStep;
             }
             else
