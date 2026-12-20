@@ -11,6 +11,7 @@
 #include "Captivity.h"
 #include "Training.h"
 #include "Goals.h"
+#include "Fate.h"
 #include "Doctrine.h"
 #include "SelfTest.h"
 #include "Brain.h"
@@ -82,6 +83,7 @@ namespace
     MyGUI::Button*  g_openButton = NULL;
     MyGUI::Window*  g_window = NULL;
     std::string     g_shownStatus;
+    bool            g_fatePending = false;   // roll a new run on the next tick
 
     std::string StatusText()
     {
@@ -89,7 +91,8 @@ namespace
         const std::string chains = Captivity::Status();
         const std::string war = !chains.empty() ? chains : Conquest::Status();
         const std::string tr = Training::Status();
-        return Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot)
+        const std::string fate = Fate::Status();
+        return (fate.empty() ? std::string() : fate + "\n") + Doctrine::CurrentPosture().describe() + "\n" + (war.empty() ? Journey::Status() : war) + (shot.empty() ? std::string() : "\n" + shot)
                + (tr.empty() ? std::string() : "\n" + tr);
     }
 
@@ -245,7 +248,7 @@ namespace
     void OnToggleEnabled(MyGUI::WidgetPtr)
     {
         g_enabled = !g_enabled;
-        if (g_enabled) Chronicle::StartSession("Autopilot engaged");
+        if (g_enabled) { Chronicle::StartSession("Autopilot engaged"); g_fatePending = true; }
         else Director::Stop();
         DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
         RefreshReadout();
@@ -307,6 +310,19 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
                 Captivity::Tick(pcs, pn);
             }
             Director::Tick(thisptr);
+
+            // Fate: a fresh crew each time the autopilot is engaged (not in
+            // the self-test, which needs its switches left alone).
+            static int shownGoal = -1; static std::string shownMood;
+            if (g_fatePending) { g_fatePending = false; if (!SelfTest::Active()) Fate::NewRun(); }
+            Fate::Tick();
+            if ((int)Goals::Current() != shownGoal || Fate::Mood() != shownMood)
+            {
+                shownGoal = (int)Goals::Current(); shownMood = Fate::Mood();
+                ApplyPresetToUI(Doctrine::Current());
+                RefreshActivities();
+                RefreshGoal();
+            }
             if (g_chronicleLabel)
             {
                 const std::string ch = Chronicle::Tally() + "\n\n" + Chronicle::Recent(9);
@@ -327,7 +343,7 @@ void Autopilot_SetEnabled(bool on)
     if (on == g_enabled) return;
     g_enabled = on;
     DebugLog(g_enabled ? "autopilot: engaged" : "autopilot: disengaged");
-    if (g_enabled) Chronicle::StartSession("Autopilot engaged");
+    if (g_enabled) { Chronicle::StartSession("Autopilot engaged"); g_fatePending = true; }
     else Director::Stop();
     RefreshReadout();
 }

@@ -23,7 +23,7 @@ namespace Hunt
     bool Busy();
 
     // Who the squad picks fights with. Cycled from the Activities window.
-    enum Targets { T_ANY, T_BANDITS, T_PATROLS, T_BOUNTIES, T_FAIR, T_COUNT };
+    enum Targets { T_ANY, T_BANDITS, T_PATROLS, T_BOUNTIES, T_FAIR, T_RIVAL, T_COUNT };
     Targets     Mode();
     void        SetMode(Targets t);
     void        CycleMode();

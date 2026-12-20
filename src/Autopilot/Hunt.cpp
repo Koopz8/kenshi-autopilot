@@ -2,6 +2,7 @@
 
 #include "Chronicle.h"
 #include "Hunt.h"
+#include "Fate.h"
 #include "Activities.h"
 #include "World.h"
 #include "Doctrine.h"
@@ -80,6 +81,7 @@ namespace
         if (!World::HostileToPlayer(c)) return false;
         if (g_mode == T_BANDITS) return !StateFaction(f) && !c->isAnimal();
         if (g_mode == T_PATROLS) return StateFaction(f);
+        if (g_mode == T_RIVAL) return Fate::IsRival(c);
         return true;
     }
 }
@@ -96,6 +98,7 @@ const char* ModeName(Targets t)
     case T_PATROLS:  return "Fight: patrols";
     case T_BOUNTIES: return "Fight: bounties";
     case T_FAIR:     return "Fight: fair (train)";
+    case T_RIVAL:    return "Fight: our rivals";
     default:         return "?";
     }
 }

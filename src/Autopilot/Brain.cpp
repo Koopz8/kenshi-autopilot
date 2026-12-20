@@ -3,6 +3,7 @@
 #include "Captivity.h"
 #include "Chronicle.h"
 #include "Brain.h"
+#include "Fate.h"
 #include "Activities.h"
 
 #include <Debug.h>
@@ -152,6 +153,8 @@ namespace
 
     // Where the trouble is: the average position of everyone our squad is
     // fighting. Falls back to the squad's own centre.
+    Faction* g_lastFoeFaction = NULL;   // factions outlive characters, so this is safe to keep
+
     bool EnemyCentre(ActivePlatoon* squad, const SquadView& v, Ogre::Vector3& out)
     {
         Ogre::Vector3 sum(0, 0, 0); int k = 0;
@@ -160,7 +163,7 @@ namespace
             Character* c = MemberAt(squad, i);
             if (!c || v.m[i].dead) continue;
             Character* foe = c->getAttackTarget().getCharacter();
-            if (foe && foe != c) { sum += foe->getPosition(); ++k; }
+            if (foe && foe != c) { sum += foe->getPosition(); ++k; if (foe->getFaction()) g_lastFoeFaction = foe->getFaction(); }
         }
         if (!k) return false;
         out = sum / (float)k;
@@ -315,10 +318,11 @@ void Tick(ActivePlatoon* squad)
 
     bool combat = false;
     for (int i = 0; i < v.n; ++i) if (v.m[i].inCombat) combat = true;
+    if (combat) { Ogre::Vector3 ignored; EnemyCentre(squad, v, ignored); }   // notes who we're fighting
     if (g_wasInCombat && !combat)
     {
         Think(g_retreating ? "Broke contact. Regrouping" : "Fight's over");
-        if (g_retreating) Chronicle::Record(Chronicle::FIGHT_LOST, "Lost a fight and got away");
+        if (g_retreating) { Chronicle::Record(Chronicle::FIGHT_LOST, "Lost a fight and got away"); Fate::LostTo(g_lastFoeFaction); }
         else Chronicle::Record(Chronicle::FIGHT_WON, "Came out of a fight on top");
     }
     if (!combat) g_retreating = false;
