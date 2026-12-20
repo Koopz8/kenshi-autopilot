@@ -25,6 +25,7 @@ sealed class Foe
     public Vector3 Pos;
     public bool Animal, Down, InCombat;
     public bool State;                     // of a faction that owns towns: guards, patrols, sentinels
+    public int Faction;
 }
 
 sealed class SquadView
@@ -116,7 +117,7 @@ sealed class SquadView
             v.Foes.Add(new Foe
             {
                 Id = table.IdOf(s), Name = cold.Name, Pos = p, Animal = CharacterFacts.Animal(cold),
-                Down = cold.Medical?.Unconscious == true, InCombat = cold.InCombat || fightsUs, State = states.Contains(cold.Faction),
+                Down = cold.Medical?.Unconscious == true, InCombat = cold.InCombat || fightsUs, State = states.Contains(cold.Faction), Faction = cold.Faction,
             });
         }
         return v;

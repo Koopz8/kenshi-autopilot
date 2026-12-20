@@ -57,7 +57,9 @@ static class Panel
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Autopilot", AutopilotMod.Engaged ? "Engaged" : "Off", AutopilotMod.Engaged ? Good : Bad); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Doing", Fit(doing, 52)); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Squad", Fit(squad, 52)); y += 26;
-        ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Heading for", heading.Length > 0 ? heading : "-"); y += 30;
+        ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Heading for", heading.Length > 0 ? heading : "-"); y += 26;
+        if (Shown.Fate.Length > 0) { ui.Text(Fit(Shown.Fate, 66), r.X, y, 11, Dim); y += 18; }
+        y += 4;
         ui.Rule(r.X, y, r.Width, soft: true); y += 10;
         (string, string)[] tally =
         [

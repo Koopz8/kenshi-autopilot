@@ -37,6 +37,7 @@ sealed partial class AutopilotSystem : ITickSystem
     readonly Captives _captives;
     long _cageUntil;
     bool _cageTown;
+    Fate? _fate;
     string? _lastTown;                     // just arrived in a town: try its cages
     static int BodyBounty(World world, SquadView v) =>
         v.Bodies.Sum(b => world.Characters.TryResolveNext(b.Id, out int s) && world.Characters.Cold(s) is { } c ? Captives.BountyOf(c) : 0);
@@ -68,8 +69,13 @@ sealed partial class AutopilotSystem : ITickSystem
         {
             _started = true;
             _log.Record("start", $"Autopilot engaged: {v.Members.Count(m => !m.Dead)} in the squad, {v.Money} cats");
+            _fate = new Fate(world, v);
+            _log.Record("fate", $"Fate deals: {_fate.Line}");
+            _fate.Write(_c);
         }
 
+        if (_fate?.Drift(world, v, false) is { } mood) { _log.Record("mood", $"The mood shifts: {mood}"); _fate.Write(_c); }
+        Shown.Fate = _fate?.Line ?? "";
         Shown.Set(_doing, $"{v.Standing} of {v.Members.Count(m => !m.Dead)} standing, {v.Money} cats"
                          + (v.Foes.Count(f => !f.Down) is int n && n > 0 ? $", {n} hostile nearby" : ""), _townName ?? "");
         if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
@@ -166,9 +172,21 @@ sealed partial class AutopilotSystem : ITickSystem
         int alive = v.Members.Count(m => !m.Dead);
         float standingShare = alive == 0 ? 0 : (float)v.Standing / alive;
         int foesUp = v.Foes.Count(f => !f.Down);
-        bool losing = standingShare < 0.5f || (foesUp >= 2 * Math.Max(1, v.Standing) && standingShare < 0.8f);
+        float runShare = _fate?.RunShare ?? 0.5f;
+        bool losing = standingShare < runShare || (foesUp >= 2 * Math.Max(1, v.Standing) && standingShare < Math.Max(0.8f, runShare));
         if (!losing) return false;
-        if (!_retreating) _log.Record("retreat", $"Outnumbered ({v.Standing} standing against {foesUp}). Running for it");
+        if (!_retreating)
+        {
+            _log.Record("retreat", $"Outnumbered ({v.Standing} standing against {foesUp}). Running for it");
+            var worst = v.Foes.Where(f => !f.Down && !f.Animal).GroupBy(f => f.Faction).OrderByDescending(g => g.Count()).FirstOrDefault();
+            if (_fate is not null && worst is not null && worst.Key != _fate.RivalFaction && _pop is not null)
+            {
+                _fate.LostTo(worst.Key, _pop.Data.FactionRecord(worst.Key)?.Name ?? "them");
+                _log.Record("grudge", $"{_fate.Crew} won't forget this. A grudge against {_fate.Rival}");
+            }
+            if (_fate?.Drift(null!, v, true) is { } m) _log.Record("mood", $"The mood shifts: {m}");
+            _fate?.Write(_c);
+        }
         _retreating = true;
         if (tick - _retreatOrdered < 8 * Second) return true;
         _retreatOrdered = tick;
@@ -234,9 +252,11 @@ sealed partial class AutopilotSystem : ITickSystem
         var foes = v.Foes.Where(f => !f.Down && !f.Animal && !f.State).ToList();
         if (foes.Count == 0) return false;
         // Only fights it should win: no more of them than us, and close by.
-        var target = foes.OrderBy(f => SquadView.Flat(f.Pos, v.Centre)).First();
+        // Rivals first, out of spite; then the nearest.
+        var target = foes.OrderBy(f => _fate is not null && f.Faction == _fate.RivalFaction ? 0 : 1).ThenBy(f => SquadView.Flat(f.Pos, v.Centre)).First();
         int near = foes.Count(f => SquadView.Flat(f.Pos, target.Pos) < 800f);
-        if (near > v.Standing || SquadView.Flat(target.Pos, v.Centre) > 1500f) return false;
+        float odds = (_fate?.FightOdds ?? 1f) + (_fate is not null && target.Faction == _fate.RivalFaction ? 0.5f : 0f);
+        if (near > v.Standing * odds || SquadView.Flat(target.Pos, v.Centre) > 1500f) return false;
         _attackOrdered = tick; _pickedFight = true;
         _log.Record("fight_picked", $"Picked a fight with {target.Name} ({near} of them, {v.Standing} of us)");
         _c.Enqueue(new AttackOrder(v.Up.Select(m => m.Id).ToList(), target.Id) { Tick = tick + 1 });
@@ -277,11 +297,12 @@ sealed partial class AutopilotSystem : ITickSystem
         if (tick < _travelSince) return;
 
         var towns = TownReport.Entries(world, _pop?.Data);
-        var pick = towns.Where(t => !t.Name.Contains("Nest", StringComparison.OrdinalIgnoreCase)
+        var near = towns.Where(t => !t.Name.Contains("Nest", StringComparison.OrdinalIgnoreCase)
                                     && !_visited.Contains(t.Name)
                                     && SquadView.Flat(t.Position, v.Centre) > t.Radius)
                         .OrderBy(t => SquadView.Flat(t.Position, v.Centre))
-                        .FirstOrDefault();
+                        .Take(_fate?.TownChoices ?? 1).ToList();
+        var pick = near.Count == 0 ? null : near[(int)((_fate?.Roll() ?? 0f) * near.Count) % near.Count];
         if (pick is null) { _visited.Clear(); return; }
         _townName = pick.Name; _townPos = pick.Position;
         _bestDist = SquadView.Flat(v.Centre, _townPos); _travelSince = tick;

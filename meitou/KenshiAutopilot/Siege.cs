@@ -29,7 +29,8 @@ sealed partial class AutopilotSystem
         long tick = world.Tick;
         if (_siegeTown is null)
         {
-            if (!Jobs.Conquest || v.Standing < SiegeMinStanding || tick < _siegeNextLook || _pop is null) return false;
+            int min = Environment.GetEnvironmentVariable("AUTOPILOT_TEST_SIEGE_MIN") is not null ? SiegeMinStanding : _fate?.SiegeMin ?? SiegeMinStanding;
+            if (!Jobs.Conquest || v.Standing < min || tick < _siegeNextLook || _pop is null) return false;
             _siegeNextLook = tick + 60 * Second;
             var data = _pop.Data;
             var us = world.Players.Factions[0].Index;
