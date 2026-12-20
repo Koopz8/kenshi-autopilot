@@ -15,6 +15,7 @@
 #include "Money.h"
 #include "Towns.h"
 #include "World.h"
+#include "Fate.h"
 
 #include <Debug.h>
 #include <kenshi/Globals.h>
@@ -26,6 +27,8 @@
 #include <kenshi/SaveManager.h>
 #include <kenshi/util/TimeOfDay.h>
 #include <kenshi/gui/CharacterEditWindow.h>
+#include <kenshi/GameData.h>
+#include <kenshi/GameDataManager.h>
 
 #include <core/Functions.h>
 
@@ -53,14 +56,14 @@ namespace
     struct Spec
     {
         int runId;
-        std::string startId, startName, save, goal, targets, squadName;
-        bool newGame;
+        std::string startId, gameStartId, startName, save, goal, targets, squadName;
+        bool newGame, dumpOnly;
         unsigned seed;
         Doctrine::Traits doctrine;
         bool hasDoctrine;
         float gameSpeed;
         int maxRealMinutes, maxGameDays;
-        Spec() : runId(0), newGame(false), seed(0), hasDoctrine(false), gameSpeed(3.0f),
+        Spec() : runId(0), newGame(false), dumpOnly(false), seed(0), hasDoctrine(false), gameSpeed(3.0f),
                  maxRealMinutes(35), maxGameDays(15) {}
     };
 
@@ -85,6 +88,7 @@ namespace
     DWORD InStage() { return GetTickCount() - g_stageAt; }
     void Log(const std::string& s) { DebugLog("KB " + s); }
     std::string Num(long v) { char b[32]; sprintf_s(b, sizeof(b), "%ld", v); return b; }
+    std::string UNum(unsigned v) { char b[32]; sprintf_s(b, sizeof(b), "%u", v); return b; }
 
     // ------------------------------------------------------- tiny json read
     // run.json is written by our own server, keys are unique, so a key
@@ -278,6 +282,8 @@ namespace
             j += b + Esc(e.text) + "\"}";
         }
         j += "],\"end\":" + g_endJson;
+        j += ",\"fate\":{\"seed\":" + UNum(Fate::Seed()) + ",\"crew\":\"" + Esc(Fate::Crew()) + "\",\"mood\":\"" + Esc(Fate::Mood())
+             + "\",\"rival\":\"" + Esc(Fate::Rival()) + "\",\"status\":\"" + Esc(Fate::Status()) + "\"}";
         sprintf_s(b, sizeof(b), ",\"start\":{\"id\":\"%s\",\"name\":\"%s\"},\"squadName\":\"%s\"}",
                   Esc(g_spec.startId).c_str(), Esc(g_spec.startName).c_str(), Esc(g_spec.squadName).c_str());
         j += b;
@@ -438,6 +444,26 @@ namespace
         EditorDtor_orig(self);
     }
 
+    // Every game start the game knows (vanilla + mods) -> kenshibets\starts_dump.json,
+    // so starts.json can name real start records.
+    void DumpStarts()
+    {
+        if (!ou) return;
+        lektor<GameData*> list;
+        ou->gamedata.getDataOfType(list, NEW_GAME_STARTOFF);
+        std::string j = "[";
+        for (uint32_t i = 0; i < list.size(); ++i)
+        {
+            GameData* g = list[i];
+            if (!g) continue;
+            j += std::string(j.size() > 1 ? ",\n" : "\n") + "{\"stringID\":\"" + Esc(g->stringID) + "\",\"name\":\"" + Esc(g->name) + "\"}";
+        }
+        j += "\n]\n";
+        FILE* f = NULL;
+        if (fopen_s(&f, (g_dir + "\\starts_dump.json").c_str(), "wb") == 0 && f) { fwrite(j.data(), 1, j.size(), f); fclose(f); }
+        Log("dumped " + Num((long)list.size()) + " game starts");
+    }
+
     bool WorldUp()
     {
         if (!ou || !ou->player) return false;
@@ -464,14 +490,13 @@ namespace
     void ApplySpec()
     {
         srand(g_spec.seed);
-        Goals::Apply(GoalOf(g_spec.goal));
+        // Fate rolls the crew, personality and goal from the seed; whatever
+        // run.json names explicitly wins over it.
+        Fate::NewRun(g_spec.seed);
+        if (!g_spec.goal.empty()) Goals::Apply(GoalOf(g_spec.goal));
         if (g_spec.hasDoctrine) Doctrine::SetTraits(g_spec.doctrine);
-        else
-        {
-            const int preset = Goals::DoctrineOf(Goals::Current());
-            if (preset >= 0) Doctrine::SetTraits(Doctrine::GetPreset((Doctrine::Preset)preset));
-        }
-        Hunt::SetMode(TargetsOf(g_spec.targets));
+        if (!g_spec.targets.empty()) Hunt::SetMode(TargetsOf(g_spec.targets));
+        if (g_spec.squadName.empty()) g_spec.squadName = Fate::Crew();
         Activities::Set(Activities::CAMERA, true);
         ActivePlatoon* sq = static_cast<ActivePlatoon*>(ou->player->getCurrentActivePlatoon());
         if (sq && !g_spec.squadName.empty()) sq->setName(g_spec.squadName);
@@ -522,6 +547,8 @@ void Init()
     std::string startObj;
     Str(j, "id", g_spec.startId);
     Str(j, "name", g_spec.startName);
+    Str(j, "gameStartId", g_spec.gameStartId);
+    if (g_spec.gameStartId.empty()) g_spec.gameStartId = g_spec.startId;
     Str(j, "save", g_spec.save);
     Str(j, "goal", g_spec.goal);
     Str(j, "fightTargets", g_spec.targets);
@@ -542,7 +569,8 @@ void Init()
         if (Number(j, "improvisation", d)) t.improvisation = (float)d;
         g_spec.doctrine = t; g_spec.hasDoctrine = true;
     }
-    if (g_spec.save.empty() && g_spec.startId.empty()) { ErrorLog("KB run.json names neither a save nor a start"); return; }
+    if (Number(j, "dumpStarts", d) && d != 0) g_spec.dumpOnly = true;
+    if (g_spec.save.empty() && g_spec.startId.empty() && !g_spec.dumpOnly) { ErrorLog("KB run.json names neither a save nor a start"); return; }
     if (g_spec.save.empty()) g_spec.newGame = true;
 
     g_active = true;
@@ -580,12 +608,14 @@ void Frame()
     case S_TITLE:
         if (Autopilot_TitleSeen() && InStage() > 3000)
         {
+            DumpStarts();
+            if (g_spec.dumpOnly) { Log("dump only, staying on the title screen"); Go(S_DONE); break; }
             SaveManager* sm = SaveManager::getSingleton();
             if (!sm) { ErrorLog("KB no SaveManager"); g_active = false; break; }
             if (g_spec.newGame)
             {
-                Log("starting a new game: " + g_spec.startId);
-                sm->newGame(g_spec.startId);
+                Log("starting a new game: " + g_spec.gameStartId);
+                sm->newGame(g_spec.gameStartId);
                 Go(S_NEWGAME_EDITOR);
             }
             else

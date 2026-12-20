@@ -316,7 +316,7 @@ bool periodicUpdate_hook(ActivePlatoon* thisptr)
             // Fate: a fresh crew each time the autopilot is engaged (not in
             // the self-test, which needs its switches left alone).
             static int shownGoal = -1; static std::string shownMood;
-            if (g_fatePending) { g_fatePending = false; if (!SelfTest::Active()) Fate::NewRun(); }
+            if (g_fatePending) { g_fatePending = false; if (!SelfTest::Active() && !KenshiBets::Active()) Fate::NewRun(); }
             Fate::Tick();
             if ((int)Goals::Current() != shownGoal || Fate::Mood() != shownMood)
             {

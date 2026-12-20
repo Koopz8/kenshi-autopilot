@@ -1,0 +1,228 @@
+[
+ {
+  "id": "wanderer",
+  "name": "Wanderer",
+  "gameStartId": "1980-gamedata.base",
+  "blurb": "One drifter, 1000 cats, dropped in the Hub. The classic.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "classic"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 6
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "freedom_seekers",
+  "name": "The Freedom Seekers",
+  "gameStartId": "1981-gamedata.base",
+  "blurb": "Six settlers and an old soldier with 4000 cats and big dreams.",
+  "templates": [],
+  "tags": [
+   "group",
+   "easy"
+  ],
+  "squadSize": 6,
+  "lines": {
+   "days": 12
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "rock_bottom",
+  "name": "Rock Bottom",
+  "gameStartId": "2287-gamedata.base",
+  "blurb": "One arm, no clothes, no cats, enemies everywhere. Good luck.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "hard",
+   "one-arm"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 3
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "slaves",
+  "name": "The Slaves",
+  "gameStartId": "1532934-rebirth.mod",
+  "blurb": "Two slaves in the mines of Rebirth. Escape or die trying.",
+  "templates": [],
+  "tags": [
+   "group",
+   "hard",
+   "enslaved"
+  ],
+  "squadSize": 2,
+  "lines": {
+   "days": 4
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "wandering_trader",
+  "name": "The Wandering Trader",
+  "gameStartId": "1994-gamedata.base",
+  "blurb": "A trader and a pack beast at Trader's Edge.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "easy",
+   "animal"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 8
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "holy_sword",
+  "name": "The Holy Sword",
+  "gameStartId": "2060-gamedata.base",
+  "blurb": "A wanted swordsman, hunted by the Holy Nation and the Empire.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "hard",
+   "wanted"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 4
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "cannibal_hunters",
+  "name": "The Cannibal Hunters",
+  "gameStartId": "2918-gamedata.base",
+  "blurb": "A hunting party camped right next to the cannibals.",
+  "templates": [],
+  "tags": [
+   "group",
+   "dodgy"
+  ],
+  "squadSize": 4,
+  "lines": {
+   "days": 6
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "nobodies",
+  "name": "Nobodies",
+  "gameStartId": "3062-gamedata.base",
+  "blurb": "Five nobodies with nothing at all.",
+  "templates": [],
+  "tags": [
+   "group",
+   "easy"
+  ],
+  "squadSize": 5,
+  "lines": {
+   "days": 9
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "son_of_a_captain",
+  "name": "Son of a Captain",
+  "gameStartId": "1985-gamedata.base",
+  "blurb": "Friends with the United Cities, hated by the Holy Nation.",
+  "templates": [],
+  "tags": [
+   "solo"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 6
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "guy_with_a_dog",
+  "name": "Guy with a dog",
+  "gameStartId": "47924-rebirth.mod",
+  "blurb": "A man and his puppy in Bast.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "animal"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 6
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "holy_nation_citizen",
+  "name": "Holy Nation Citizen",
+  "gameStartId": "1533582-rebirth.mod",
+  "blurb": "A loyal subject of Okran in the Holy Nation.",
+  "templates": [],
+  "tags": [
+   "solo"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 7
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "hive_exile",
+  "name": "The Hive Exile",
+  "gameStartId": "1533657-rebirth.mod",
+  "blurb": "A hiver thrown out of its hive.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "hard",
+   "hiver"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 4
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "empire_citizen",
+  "name": "Empire Citizen",
+  "gameStartId": "1533659-rebirth.mod",
+  "blurb": "A citizen of the United Cities in Sho-Battai with 750 cats.",
+  "templates": [],
+  "tags": [
+   "solo"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 7
+  },
+  "source": "vanilla"
+ },
+ {
+  "id": "hungover_ninja",
+  "name": "The Hungover Ninja",
+  "gameStartId": "5425-gamedata.base",
+  "blurb": "A ninja wakes up at Stone Camp with no memory and no cats.",
+  "templates": [],
+  "tags": [
+   "solo",
+   "hard"
+  ],
+  "squadSize": 1,
+  "lines": {
+   "days": 4
+  },
+  "source": "vanilla"
+ }
+]
