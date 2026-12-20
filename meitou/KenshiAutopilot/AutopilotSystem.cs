@@ -76,6 +76,12 @@ sealed partial class AutopilotSystem : ITickSystem
 
         if (_fate?.Drift(world, v, false) is { } mood) { _log.Record("mood", $"The mood shifts: {mood}"); _fate.Write(_c); }
         Shown.Fate = _fate?.Line ?? "";
+        if (v.Members.Any(m => !m.Dead))
+        {
+            var at = v.InCombat && v.Foes.Any(f => !f.Down) ? (v.Centre + v.FoeCentre(true)) / 2 : v.Centre;
+            at.Y = v.Members.Where(m => !m.Dead).Average(m => m.Pos.Y);
+            FollowCamera.Star(at);
+        }
         Shown.Set(_doing, $"{v.Standing} of {v.Members.Count(m => !m.Dead)} standing, {v.Money} cats"
                          + (v.Foes.Count(f => !f.Down) is int n && n > 0 ? $", {n} hostile nearby" : ""), _townName ?? "");
         if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
