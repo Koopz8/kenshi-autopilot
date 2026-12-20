@@ -58,12 +58,43 @@ sealed class AutopilotSystem : ITickSystem
             _log.Record("start", $"Autopilot engaged: {v.Members.Count(m => !m.Dead)} in the squad, {v.Money} cats");
         }
 
+        if (PlayDead(v, world.Tick)) return;
         FightBookkeeping(v, world.Tick);
         if (Retreat(v, world.Tick)) return;
         if (Medic(v, world.Tick)) return;
         if (v.InCombat) return;                         // let the game's fighting run
         if (PickFight(v, world.Tick)) return;
         Travel(world, v);
+    }
+
+    // --- Playing dead --------------------------------------------------------
+    // A knocked-out member who comes round with enemies close by plays dead,
+    // and the game only gets them up once no enemy is in sight, which near a
+    // town's guards can be never. A player's order gets them up, so: lie
+    // still while someone is coming for them, then make a run for it.
+    long _fakingSince = -1, _lastBolt;
+    bool PlayDead(SquadView v, long tick)
+    {
+        var faking = v.Faking.ToList();
+        if (faking.Count == 0) { _fakingSince = -1; return false; }
+        if (_fakingSince < 0)
+        {
+            _fakingSince = tick;
+            _log.Record("play_dead", faking.Count == 1 ? $"{faking[0].Name} is playing dead" : $"{faking.Count} of the squad are playing dead");
+        }
+        // Someone hostile right on top of them and fighting: keep still.
+        bool hunted = v.Foes.Any(f => !f.Down && f.InCombat && faking.Any(m => SquadView.Flat(f.Pos, m.Pos) < 400f));
+        if (hunted || tick - _fakingSince < 20 * Second || tick - _lastBolt < 15 * Second) return v.Standing == 0;
+        _lastBolt = tick;
+        var c = Vector3.Zero; foreach (var m in faking) c += m.Pos; c /= faking.Count;
+        var foes = v.Foes.Where(f => !f.Down).ToList();
+        var away = foes.Count == 0 ? new Vector3(1, 0, 0) : c - foes.Aggregate(Vector3.Zero, (s, f) => s + f.Pos) / foes.Count;
+        away.Y = 0; if (away.LengthSquared() < 1) away = new Vector3(1, 0, 0);
+        var to = c + Vector3.Normalize(away) * 2500f;
+        _log.Record("bolt", faking.Count == 1 ? $"{faking[0].Name} stops playing dead and makes a run for it" : "They stop playing dead and make a run for it");
+        _c.Enqueue(new MoveOrder(faking.Select(m => m.Id).ToList(), to) { Tick = tick + 1 });
+        _townName = null;                                 // pick a new destination once clear
+        return true;
     }
 
     // --- Fights -------------------------------------------------------------
@@ -143,7 +174,9 @@ sealed class AutopilotSystem : ITickSystem
     {
         if (v.Standing == 0 || v.Members.Any(m => !m.Dead && (m.Down || m.Bleeding))) return false;
         if (tick - _attackOrdered < 15 * Second) return _pickedFight;
-        var foes = v.Foes.Where(f => !f.Down && !f.Animal).ToList();
+        // Bandits and the like only: town factions' guards and patrols are
+        // tougher than they look and bring friends.
+        var foes = v.Foes.Where(f => !f.Down && !f.Animal && !f.State).ToList();
         if (foes.Count == 0) return false;
         // Only fights it should win: no more of them than us, and close by.
         var target = foes.OrderBy(f => SquadView.Flat(f.Pos, v.Centre)).First();

@@ -14,6 +14,7 @@ sealed class Member
     public string Name = "";
     public Vector3 Pos;
     public bool Down, Dead, Bleeding, InCombat;
+    public bool PlayingDead;               // awake, lying still because enemies are near; takes orders
     public float Blood;                    // 0..1 of normal
 }
 
@@ -23,6 +24,7 @@ sealed class Foe
     public string Name = "";
     public Vector3 Pos;
     public bool Animal, Down, InCombat;
+    public bool State;                     // of a faction that owns towns: guards, patrols, sentinels
 }
 
 sealed class SquadView
@@ -35,7 +37,8 @@ sealed class SquadView
     public long Money;
     public const float SenseRadius = 2500f;
 
-    public IEnumerable<Member> Up => Members.Where(m => !m.Dead && !m.Down);
+    public IEnumerable<Member> Up => Members.Where(m => !m.Dead && !m.Down && !m.PlayingDead);
+    public IEnumerable<Member> Faking => Members.Where(m => !m.Dead && m.PlayingDead);
     public Vector3 FoeCentre(bool fightingOnly)
     {
         var list = Foes.Where(f => !f.Down && (!fightingOnly || f.InCombat)).ToList();
@@ -58,7 +61,7 @@ sealed class SquadView
         {
             int n = 0;
             foreach (var id in s.Members)
-                if (table.IsAlive(id) && table.Cold(id.Slot) is { } c && c.Medical is not { Incapacitated: true }) n++;
+                if (table.IsAlive(id) && table.Cold(id.Slot) is { } c && (c.Medical is not { Incapacitated: true } || c.Medical.PlayingDead)) n++;
             if (n > best) { best = n; lead = s; }
         }
         if (lead is null) return null;
@@ -72,7 +75,8 @@ sealed class SquadView
             m.Pos = hot[id.Slot].Position;
             var med = cold.Medical;
             m.Dead = med?.Dead == true;
-            m.Down = med?.Unconscious == true;
+            m.PlayingDead = med?.PlayingDead == true;
+            m.Down = med?.Unconscious == true && !m.PlayingDead;
             m.Bleeding = (med?.Bleeding ?? 0) > 0.01f;
             m.Blood = med is null ? 1 : Math.Clamp(med.Blood / 100f, 0, 1);
             m.InCombat = cold.InCombat;
@@ -90,6 +94,7 @@ sealed class SquadView
         var combat = world.SystemOf<Meitou.Simulation.Combat.CombatSystem>();
         var relations = pop?.Data.Relations;
         float r2 = SenseRadius * SenseRadius;
+        var states = StateFactions(world, pop);
         for (int s = 0; s < table.HighWater; s++)
         {
             if (!hot[s].Alive || table.Cold(s) is not { } cold || cold.IsPlayer) continue;
@@ -106,10 +111,22 @@ sealed class SquadView
             v.Foes.Add(new Foe
             {
                 Id = table.IdOf(s), Name = cold.Name, Pos = p, Animal = CharacterFacts.Animal(cold),
-                Down = cold.Medical?.Unconscious == true, InCombat = cold.InCombat || fightsUs,
+                Down = cold.Medical?.Unconscious == true, InCombat = cold.InCombat || fightsUs, State = states.Contains(cold.Faction),
             });
         }
         return v;
+    }
+
+    static HashSet<int>? s_states;
+    static HashSet<int> StateFactions(World world, PopulationSystem? pop)
+    {
+        if (s_states is not null) return s_states;
+        var set = new HashSet<int>();
+        var data = pop?.Data;
+        if (data is null) return set;
+        foreach (var t in Meitou.Simulation.Towns.TownReport.Entries(world, data))
+            if (t.Placed is { } p && data.FactionOfSite(p.Index) is int f && f >= 0) set.Add(f);
+        return s_states = set;
     }
 
     public static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
