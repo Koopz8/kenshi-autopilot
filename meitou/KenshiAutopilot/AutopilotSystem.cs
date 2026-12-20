@@ -31,9 +31,16 @@ sealed class AutopilotSystem : ITickSystem
     int _foesAtStart;
 
     readonly Shopping _shop;
-    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; _shop = new Shopping(c, log, pop); _recruit = new Recruiting(c, log, pop); }
+    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; _shop = new Shopping(c, log, pop); _recruit = new Recruiting(c, log, pop); _captives = new Captives(c, log); }
     readonly Recruiting _recruit;
     public void Frame(ModFrame f) => _recruit.Frame(f);
+    readonly Captives _captives;
+    long _cageUntil;
+    bool _cageTown;                     // just arrived in a town: try its cages
+    static int BodyBounty(World world, SquadView v) =>
+        v.Bodies.Sum(b => world.Characters.TryResolveNext(b.Id, out int s) && world.Characters.Cold(s) is { } c ? Captives.BountyOf(c) : 0);
+    bool Busy(CharacterId id) => _carriers.Contains(id) || id == _captives.Captor;
+    HashSet<CharacterId> BusySet() { var s = new HashSet<CharacterId>(_carriers); if (!_captives.Captor.IsNone) s.Add(_captives.Captor); return s; }
 
     const int Second = 30;
 
@@ -53,7 +60,7 @@ sealed class AutopilotSystem : ITickSystem
         if (world.Tick >= _nextStatus)
         {
             _nextStatus = world.Tick + 30 * Second;
-            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, bodies={v.Bodies.Count} fought={_fought.Count} looted={_looted.Count}, "
+            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, bodies={v.Bodies.Count} fought={_fought.Count} looted={_looted.Count} {_captives.Status} bodyBounty={BodyBounty(world, v)}, "
                  + $"combat={v.InCombat}, retreating={_retreating}, heading={_townName ?? "-"}, {v.Money}c");
         }
         if (!_started)
@@ -67,10 +74,14 @@ sealed class AutopilotSystem : ITickSystem
         if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
         FightBookkeeping(v, world.Tick);
         foreach (var f in v.Foes) if (f.InCombat && !f.State && !f.Animal) _fought.Add(f.Id);
+        if (_captives.Carrying && (world.Tick / Second) % 5 == 0 && _captives.Tend(world, v, _cageTown)) _cageUntil = world.Tick + 45 * Second;
+        _cageTown = false;
         if (Jobs.Retreat && Retreat(v, world.Tick)) { _doing = "Retreating"; return; }
         if (Medic(v, world.Tick)) { _doing = "Patching up the wounded"; return; }
         if (v.InCombat) { _doing = "Fighting"; return; }          // let the game's fighting run
         if (Jobs.Loot && Loot(v, world.Tick)) { _doing = "Looting the beaten"; return; }
+        if (Jobs.Bounty && _captives.Grab(world, v, _fought, BusySet(),
+                f => _pop is { } p && p.Data.Relations.Knows(f) && p.Data.Relations.IsHostile(world.Players.Factions[0].Index, f))) { _doing = "Picking up a wanted captive"; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
         if (_shop.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Trading"; return; }
         if (_recruit.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Recruiting"; return; }
@@ -135,7 +146,7 @@ sealed class AutopilotSystem : ITickSystem
         var body = v.Bodies.Where(b => _fought.Contains(b.Id) && !_looted.Contains(b.Id))
                            .OrderBy(b => Vector3.DistanceSquared(b.Pos, v.Centre)).FirstOrDefault();
         if (body.Name is null) return false;
-        var looter = v.Up.Where(m => !_carriers.Contains(m.Id)).OrderBy(m => Vector3.DistanceSquared(m.Pos, body.Pos)).FirstOrDefault();
+        var looter = v.Up.Where(m => !Busy(m.Id)).OrderBy(m => Vector3.DistanceSquared(m.Pos, body.Pos)).FirstOrDefault();
         if (looter is null) return false;
         _looted.Add(body.Id);
         _c.Enqueue(new Meitou.Simulation.Carrying.LootOrder([looter.Id], body.Id) { Tick = tick + 1 });
@@ -195,7 +206,7 @@ sealed class AutopilotSystem : ITickSystem
         var down = v.Members.Where(m => !m.Dead && m.Down && !_carried.ContainsKey(m.Id)).ToList();
         foreach (var d in down)
         {
-            var carrier = v.Up.Where(m => !m.InCombat && !_carriers.Contains(m.Id)).OrderBy(m => SquadView.Flat(m.Pos, d.Pos)).FirstOrDefault();
+            var carrier = v.Up.Where(m => !m.InCombat && !Busy(m.Id)).OrderBy(m => SquadView.Flat(m.Pos, d.Pos)).FirstOrDefault();
             if (carrier is null) break;
             _carried[d.Id] = carrier.Id; _carriers.Add(carrier.Id);
             _log.Record("carry", $"{carrier.Name} picks up {d.Name}");
@@ -243,6 +254,7 @@ sealed class AutopilotSystem : ITickSystem
                 _townName = null;
                 _travelSince = tick + 60 * Second;     // look around a minute before moving on
                 _shop.Wanted = Jobs.Trade;
+                _cageTown = true;
                 _recruit.Arrive(Jobs.Recruit && v.Money >= 1500);
                 return;
             }
@@ -279,7 +291,7 @@ sealed class AutopilotSystem : ITickSystem
 
     void Order(SquadView v, Vector3 to, long tick)
     {
-        var who = v.Members.Where(m => !m.Dead && !m.Down).Select(m => m.Id).ToList();
+        var who = v.Members.Where(m => !m.Dead && !m.Down && !(tick < _cageUntil && m.Id == _captives.Captor)).Select(m => m.Id).ToList();
         if (who.Count > 0) _c.Enqueue(new MoveOrder(who, to) { Tick = tick + 1 });
     }
 }

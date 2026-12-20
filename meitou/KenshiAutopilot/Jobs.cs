@@ -6,7 +6,7 @@ namespace KenshiAutopilot;
 
 static class Jobs
 {
-    public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Loot = true, Trade = true, Recruit = true, Travel = true;
+    public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Loot = true, Trade = true, Recruit = true, Bounty = true, Travel = true;
 
     public static readonly (string Name, string Tip, Func<bool> Get, Action<bool> Set)[] All =
     [
@@ -18,6 +18,7 @@ static class Jobs
         ("Loot",         "Strip the people it beat",                          () => Loot,     v => Loot = v),
         ("Trade",        "Sell loot and buy food and first aid in towns",     () => Trade,    v => Trade = v),
         ("Recruit",      "Ask drifters in town to join when there's money",   () => Recruit,  v => Recruit = v),
+        ("Bounties",     "Carry wanted enemies it knocks out to a town cage",  () => Bounty,   v => Bounty = v),
         ("Travel",       "Walk to towns it hasn't seen lately",               () => Travel,   v => Travel = v),
     ];
 }
