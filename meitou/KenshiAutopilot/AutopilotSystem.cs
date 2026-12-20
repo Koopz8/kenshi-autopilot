@@ -12,7 +12,7 @@ using Meitou.Simulation.Towns;
 
 namespace KenshiAutopilot;
 
-sealed class AutopilotSystem : ITickSystem
+sealed partial class AutopilotSystem : ITickSystem
 {
     readonly ModContext _c;
     readonly Chronicle _log;
@@ -82,6 +82,7 @@ sealed class AutopilotSystem : ITickSystem
         if (Jobs.Loot && Loot(v, world.Tick)) { _doing = "Looting the beaten"; return; }
         if (Jobs.Bounty && _captives.Grab(world, v, _fought, BusySet(),
                 f => _pop is { } p && p.Data.Relations.Knows(f) && p.Data.Relations.IsHostile(world.Players.Factions[0].Index, f))) { _doing = "Picking up a wanted captive"; return; }
+        if (Siege(world, v)) { _doing = SiegeStatus; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
         if (_shop.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Trading"; return; }
         if (_recruit.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Recruiting"; return; }

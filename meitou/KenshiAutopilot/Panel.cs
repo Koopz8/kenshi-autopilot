@@ -32,7 +32,7 @@ static class Panel
         });
         // Meitou 0.39 keys panels by the bare id but OpenWindow looks them up
         // as "mod:<mod id>:<id>", so register under the name it looks for.
-        c.MeitouUi.AddPanel($"mod:{c.Id}:{WindowId}", new MeitouPanelOptions("Autopilot", Width: 420, Height: 330), (ctx, ui, r) => DrawWindow(log, ui, r));
+        c.MeitouUi.AddPanel($"mod:{c.Id}:{WindowId}", new MeitouPanelOptions("Autopilot", Width: 420, Height: 470), (ctx, ui, r) => DrawWindow(log, ui, r));
     }
 
     static void DrawWindow(Chronicle log, IMeitouCanvas ui, UiRect r)
@@ -62,7 +62,7 @@ static class Panel
         (string, string)[] tally =
         [
             ("Fights won", "fight_won"), ("Fights picked", "fight_picked"), ("Retreats", "retreat"),
-            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"), ("Trips to a trader", "trade"), ("Looted", "loot"), ("Recruited", "recruit"), ("Bounties", "bounty"),
+            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"), ("Trips to a trader", "trade"), ("Looted", "loot"), ("Recruited", "recruit"), ("Bounties", "bounty"), ("Towns taken", "town_taken"),
         ];
         float half = r.Width / 2;
         for (int i = 0; i < tally.Length; i++)
