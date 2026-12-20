@@ -2,6 +2,8 @@
 // range-for, no std::to_string(int) (ambiguous there), sprintf for numbers.
 
 #include "Goals.h"
+#include "Fate.h"
+#include "Doctrine.h"
 #include "Activities.h"
 #include "Training.h"
 #include "Captivity.h"
@@ -406,6 +408,17 @@ void Frame()
             for (int a = 0; a < Activities::COUNT; ++a) Activities::Set((Activities::Id)a, was[a]);
             Hunt::SetMode(Hunt::T_ANY); Goals::MarkCustom();
             Result(conquerOk && strongOk && exploreOk, "goals set activities and fight targets");
+
+            // Fate: the same seed makes the same crew, different seeds differ.
+            const Doctrine::Traits keep = Doctrine::Current();
+            Fate::NewRun(1234); const std::string a1 = Fate::Crew(); const float r1 = Fate::Roll();
+            Fate::NewRun(1234); const std::string a2 = Fate::Crew(); const float r2 = Fate::Roll();
+            std::string others; int distinct = 0;
+            for (unsigned sd = 1; sd <= 6; ++sd) { Fate::NewRun(sd * 7919u); if (Fate::Crew() != a1) ++distinct; if (sd <= 3) others += Fate::Status() + "; "; }
+            DebugLog("SELFTEST fate: seed 1234 -> " + a1 + "; others: " + others);
+            for (int a = 0; a < Activities::COUNT; ++a) Activities::Set((Activities::Id)a, was[a]);
+            Hunt::SetMode(Hunt::T_ANY); Goals::MarkCustom(); Doctrine::SetTraits(keep);
+            Result(a1 == a2 && r1 == r2 && distinct >= 4, "fate: runs repeat by seed and differ otherwise");
         }
         Go(ST_BRAIN_KO);
         break;
