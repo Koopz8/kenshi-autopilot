@@ -194,7 +194,8 @@ sealed partial class AutopilotSystem : ITickSystem
         {
             int downFoes = v.Foes.Count(f => f.Down);
             if (_retreating) _log.Record("fight_lost", "Lost a fight and got away");
-            else if (v.Standing > 0) _log.Record("fight_won", downFoes > 0 ? $"Won a fight, {downFoes} enemies down" : "Came out of a fight on top");
+            else if (v.Up.Any(m => !m.Animal) || v.Members.All(m => m.Animal)) _log.Record("fight_won", downFoes > 0 ? $"Won a fight, {downFoes} enemies down" : "Came out of a fight on top");
+            else _log.Record("fight_lost", "Beaten: only the animals are still standing");
             _retreating = false; _pickedFight = false;
         }
         _wasFighting = v.InCombat;
@@ -266,7 +267,7 @@ sealed partial class AutopilotSystem : ITickSystem
                                .OrderByDescending(m => m.Bleeding).ThenBy(m => m.Blood).FirstOrDefault();
         if (patient is not null)
         {
-            var medic = v.Up.Where(m => m.Id != patient.Id && !m.InCombat).OrderBy(m => SquadView.Flat(m.Pos, patient.Pos)).FirstOrDefault();
+            var medic = v.Up.Where(m => m.Id != patient.Id && !m.InCombat && !m.Animal).OrderBy(m => SquadView.Flat(m.Pos, patient.Pos)).FirstOrDefault();
             if (medic is null) return false;
             if (tick - _treatOrdered < 10 * Second) return true;
             _treatOrdered = tick; _treated[patient.Id] = tick;
@@ -285,7 +286,7 @@ sealed partial class AutopilotSystem : ITickSystem
         var down = v.Members.Where(m => !m.Dead && m.Down && !_carried.ContainsKey(m.Id)).ToList();
         foreach (var d in down)
         {
-            var carrier = v.Up.Where(m => !m.InCombat && !Busy(m.Id)).OrderBy(m => SquadView.Flat(m.Pos, d.Pos)).FirstOrDefault();
+            var carrier = v.Up.Where(m => !m.InCombat && !Busy(m.Id) && !m.Animal).OrderBy(m => SquadView.Flat(m.Pos, d.Pos)).FirstOrDefault();
             if (carrier is null) break;
             _carried[d.Id] = carrier.Id; _carriers.Add(carrier.Id);
             _log.Record("carry", $"{carrier.Name} picks up {d.Name}");

@@ -14,6 +14,8 @@ sealed class Member
     public string Name = "";
     public Vector3 Pos;
     public bool Down, Dead, Bleeding, InCombat;
+    public bool Animal;                    // a dog, a pack bull: can't patch anyone up
+    public bool Enslaved;                  // caged or in shackles (Everyone only)
     public bool PlayingDead;               // awake, lying still because enemies are near; takes orders
     public float Blood;                    // 0..1 of normal
 }
@@ -46,6 +48,32 @@ sealed class SquadView
         var list = Foes.Where(f => !f.Down && (!fightingOnly || f.InCombat)).ToList();
         if (list.Count == 0) return Centre;
         var s = Vector3.Zero; foreach (var f in list) s += f.Pos; return s / list.Count;
+    }
+
+    // Everyone in every player squad, standing or not: the stream needs the crew's state
+    // even when nobody is up (Read gives null then).
+    public static List<Member> Everyone(World world)
+    {
+        var list = new List<Member>();
+        var table = world.Characters;
+        var hot = table.Previous;
+        foreach (var s in SquadManagement.PlayerSquads(world))
+            foreach (var id in s.Members)
+            {
+                var cold = table.IsAlive(id) ? table.Cold(id.Slot) : null;
+                var m = new Member { Id = id, Name = cold?.Name ?? "?" };
+                if (cold is null) { m.Dead = true; list.Add(m); continue; }
+                var med = cold.Medical;
+                m.Pos = hot[id.Slot].Position;
+                m.Dead = med?.Dead == true;
+                m.PlayingDead = med?.PlayingDead == true;
+                m.Down = med?.Unconscious == true && !m.PlayingDead;
+                m.Blood = med is null ? 1 : Math.Clamp(med.Blood / 100f, 0, 1);
+                m.Animal = CharacterFacts.Animal(cold);
+                m.Enslaved = cold.IsImprisoned || Meitou.Simulation.Locks.LockSystem.WornShackles(cold) is not null;
+                list.Add(m);
+            }
+        return list;
     }
 
     public static SquadView? Read(World world, PopulationSystem? pop)
@@ -82,6 +110,7 @@ sealed class SquadView
             m.Bleeding = (med?.Bleeding ?? 0) > 0.01f;
             m.Blood = med is null ? 1 : Math.Clamp(med.Blood / 100f, 0, 1);
             m.InCombat = cold.InCombat;
+            m.Animal = CharacterFacts.Animal(cold);
             v.Members.Add(m);
         }
         var up = v.Up.ToList();

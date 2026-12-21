@@ -42,6 +42,9 @@ sealed class StreamLink
     readonly List<JsonObject> _events = new();
     readonly object _lock = new();
     public int FightId, Knockouts;
+    List<Member> _crew = new();
+    bool _enslaved;
+    JsonObject? _lastState;
     public string? SquadName;
     public float? Aggression, Caution, Curiosity;
     double _speed = 1;
@@ -71,6 +74,7 @@ sealed class StreamLink
                         _c.Log($"kenshibets: {_agent.Dequeue()}");
                     }
                     catch (IOException) { }
+        if (EndReason is not null || !Live) Refresh();
         if (_goSeen || !_heldReady) return;
         var now = DateTime.UtcNow;
         if (now < _nextPoll) return;
@@ -222,10 +226,17 @@ sealed class StreamLink
             if (_catsStart < 0) _catsStart = v.Money;
             _maxSize = Math.Max(_maxSize, v.Members.Count);
         }
+        var all = SquadView.Everyone(world);
+        _crew = all;
+        if (Live && all.Count > 0) _maxSize = Math.Max(_maxSize, all.Count);
         if (Live && EndReason is null)
         {
             double hours = world.GameHours - _hoursStart;
-            if (v is not null && v.Members.Count > 0 && v.Members.All(m => m.Dead)) End("wipe", log);
+            var living = all.Where(m => !m.Dead).ToList();
+            bool taken = living.Count > 0 && living.All(m => m.Enslaved || m.Animal) && living.Any(m => m.Enslaved);
+            if (taken && !_enslaved) { _enslaved = true; Event("ENSLAVED", "The whole crew is in chains"); }
+            else if (!taken && _enslaved && living.Any(m => !m.Enslaved && !m.Animal)) _enslaved = false;
+            if (_maxSize > 0 && (living.Count == 0 || living.All(m => m.Animal))) End("wipe", log);
             else if (_maxRealMinutes > 0 && now - _liveAt > TimeSpan.FromMinutes(_maxRealMinutes)) End("timeout", log);
             else if (_maxGameDays > 0 && hours >= _maxGameDays * 24) End("timeout", log);
             else if (Stalled(v, now)) End("stalled", log);
@@ -257,7 +268,7 @@ sealed class StreamLink
     // Nobody able to act for 8 minutes, or 20 minutes with no events and no movement.
     bool Stalled(SquadView? v, DateTime now)
     {
-        bool anyoneUp = v is not null && v.Up.Any();
+        bool anyoneUp = _crew.Any(m => !m.Dead && !m.Down && !m.Enslaved && !m.Animal);
         if (anyoneUp) _nobodyUpSince = DateTime.MaxValue; else if (_nobodyUpSince == DateTime.MaxValue) _nobodyUpSince = now;
         if (v is not null && SquadView.Flat(v.Centre, _lastCentre) > 60) { _lastCentre = v.Centre; _lastProgress = now; }
         return now - _nobodyUpSince > TimeSpan.FromMinutes(8) || now - _lastProgress > TimeSpan.FromMinutes(20);
@@ -266,6 +277,7 @@ sealed class StreamLink
     void End(string reason, Chronicle log)
     {
         EndReason = reason;
+        _nextWrite = DateTime.MinValue;               // write "ended" before the pause stops the ticks
         Agent("pause");
         log.Record("stream_end", reason switch { "wipe" => "The run is over: everyone is gone", "timeout" => "Time's up. The run is over", _ => "The run is over" });
     }
@@ -273,13 +285,12 @@ sealed class StreamLink
     void Write(World world, SquadView? v, Fate? fate, string doing, string location, string goal)
     {
         var members = new JsonArray();
-        int alive = 0, down = 0, dead = 0;
-        if (v is not null)
-            foreach (var m in v.Members)
-            {
-                if (m.Dead) dead++; else { alive++; if (m.Down) down++; }
-                members.Add(new JsonObject { ["name"] = m.Name, ["alive"] = !m.Dead, ["down"] = m.Down, ["enslaved"] = false, ["limbsMissing"] = 0, ["hp01"] = Math.Round(m.Blood, 2) });
-            }
+        int alive = 0, down = 0, dead = 0, enslaved = 0;
+        foreach (var m in _crew)
+        {
+            if (m.Dead) dead++; else { alive++; if (m.Down) down++; if (m.Enslaved) enslaved++; }
+            members.Add(new JsonObject { ["name"] = m.Name, ["alive"] = !m.Dead, ["down"] = m.Down, ["enslaved"] = m.Enslaved, ["animal"] = m.Animal, ["limbsMissing"] = 0, ["hp01"] = Math.Round(m.Blood, 2) });
+        }
         double hours = _hoursStart < 0 ? 0 : world.GameHours - _hoursStart;
         var j = new JsonObject
         {
@@ -290,10 +301,10 @@ sealed class StreamLink
             ["realSeconds"] = Live ? (long)(DateTime.UtcNow - _liveAt).TotalSeconds : 0,
             ["gameDay"] = (int)(hours / 24) + 1,
             ["gameHours"] = Math.Round(hours, 1),
-            ["squad"] = new JsonObject { ["size"] = v?.Members.Count ?? 0, ["alive"] = alive, ["down"] = down, ["dead"] = dead, ["enslaved"] = 0, ["maxSize"] = _maxSize, ["members"] = members },
+            ["squad"] = new JsonObject { ["size"] = _crew.Count, ["alive"] = alive, ["down"] = down, ["dead"] = dead, ["enslaved"] = enslaved, ["maxSize"] = _maxSize, ["members"] = members },
             ["cats"] = v?.Money ?? 0,
             ["catsStart"] = Math.Max(0, _catsStart),
-            ["enslaved"] = false,
+            ["enslaved"] = _enslaved,
             ["stats"] = Stats(),
             ["location"] = location,
             ["activity"] = doing,
@@ -306,6 +317,22 @@ sealed class StreamLink
             ["squadName"] = fate?.Crew ?? SquadName ?? "",
         };
         lock (_lock) j["events"] = new JsonArray(_events.Select(e => (JsonNode)e.DeepClone()).ToArray());
+        _lastState = j;
+        Save(j);
+    }
+
+    // While paused (ready or ended) the world doesn't tick: keep state.json fresh from the frame loop.
+    void Refresh()
+    {
+        if (_lastState is not { } j || DateTime.UtcNow < _nextWrite) return;
+        _nextWrite = DateTime.UtcNow.AddSeconds(2);
+        lock (_saveLock) { j["updated"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); Save(j); }
+    }
+
+    readonly object _saveLock = new();
+    void Save(JsonObject j)
+    {
+        lock (_saveLock)
         try
         {
             Directory.CreateDirectory(_dir);
