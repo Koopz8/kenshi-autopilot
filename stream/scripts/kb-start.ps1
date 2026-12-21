@@ -56,7 +56,7 @@ if (-not $NoObs) {
         Write-Host "OBS is already open: pick Profile > Kenshi Bets and Scene Collection > Kenshi Bets in it." -ForegroundColor Yellow
     } else {
         $exe = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
-        Start-Process $exe -ArgumentList @('--profile', 'Kenshi Bets', '--collection', 'Kenshi Bets', '--disable-shutdown-check', '--disable-updater') `
+        Start-Process $exe -ArgumentList @('--profile', '"Kenshi Bets"', '--collection', '"Kenshi Bets"', '--disable-shutdown-check', '--disable-updater') `
             -WorkingDirectory (Split-Path $exe)
         Write-Host "OBS opened on Kenshi Bets. Press Start Streaming when you're ready."
     }

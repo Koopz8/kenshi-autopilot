@@ -143,7 +143,8 @@ class Show {
     this.phase = 'results';
     this.phaseEndsAt = Date.now() + this.cfg.resultsSeconds * 1000;
     this.ledger.save();
-    await this.game.kill();
+    // Kenshi stays open under the results card (closing it now left viewers a
+    // black screen); kb-launch closes it when the next run starts.
   }
 
   async crash(why) {
@@ -296,7 +297,7 @@ class Show {
     if (t - this.lastDrip >= this.cfg.dripMinutes * 60000) { this.lastDrip = t; this.ledger.drip(t); }
 
     if (this.phase === 'idle' || ((this.phase === 'results' || this.phase === 'cooldown') && t >= this.phaseEndsAt)) {
-      if (this.paused) { this.phase = 'paused'; return; }
+      if (this.paused) { this.phase = 'paused'; await this.game.kill(); return; }
       return this.beginRound();
     }
     if (this.phase === 'paused') { if (!this.paused) this.phase = 'idle'; return; }

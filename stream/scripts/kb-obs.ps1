@@ -19,6 +19,6 @@ Write-Host "OBS scenes:  $scn"
 if ($InstallOnly) { return }
 if (Get-Process obs64 -ErrorAction SilentlyContinue) { Write-Host 'OBS is already running'; return }
 $exe = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
-$args = @('--profile', 'Kenshi Bets', '--collection', 'Kenshi Bets', '--disable-shutdown-check', '--disable-updater')
+$args = @('--profile', '"Kenshi Bets"', '--collection', '"Kenshi Bets"', '--disable-shutdown-check', '--disable-updater')
 if ($Stream) { $args += '--startstreaming' }
 Start-Process $exe -ArgumentList $args -WorkingDirectory (Split-Path $exe)
