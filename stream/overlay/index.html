@@ -54,6 +54,8 @@
   #squad .top b { color: var(--sand); font-size: 22px; }
   #squad .top .day { color: var(--gold); font-weight: 800; font-size: 22px; }
   #members { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mem.animal { opacity: 0.85; }
+  .mem .paw { font-size: 0.85em; }
   .mem { width: 118px; padding: 6px 8px; background: rgba(255,255,255,.05); border-radius: 4px; font-size: 13px; }
   .mem .n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mem .hp { height: 5px; background: rgba(255,255,255,.1); border-radius: 3px; margin-top: 4px; overflow: hidden; }
@@ -210,10 +212,12 @@ function render() {
     $('sqname').textContent = run.squadName || '';
     $('cats').textContent = pts(g.cats) + ' cats';
     $('loc').textContent = g.location || '';
-    $('members').innerHTML = (g.squad.members || []).slice(0, 20).map(m => {
-      const cls = !m.alive ? 'dead' : m.down ? 'down' : m.enslaved ? 'slave' : '';
+    // People first, then animals (Meitou marks them "animal": true; shown with a paw).
+    const mems = (g.squad.members || []).slice().sort((x, y) => (x.animal ? 1 : 0) - (y.animal ? 1 : 0));
+    $('members').innerHTML = mems.slice(0, 20).map(m => {
+      const cls = (!m.alive ? 'dead' : m.down ? 'down' : m.enslaved ? 'slave' : '') + (m.animal ? ' animal' : '');
       const s = !m.alive ? 'DEAD' : m.enslaved ? 'ENSLAVED' : m.down ? 'DOWN' : m.limbsMissing ? `${m.limbsMissing} LIMB${m.limbsMissing > 1 ? 'S' : ''} GONE` : 'OK';
-      return `<div class="mem ${cls}"><div class="n">${esc(m.name)}</div><div class="hp"><i style="width:${Math.round(100 * (m.alive ? (m.hp01 == null ? 1 : m.hp01) : 0))}%"></i></div><div class="s">${s}</div></div>`;
+      return `<div class="mem ${cls}"><div class="n">${m.animal ? '<span class="paw" title="animal">&#x1F43E;</span> ' : ''}${esc(m.name)}</div><div class="hp"><i style="width:${Math.round(100 * (m.alive ? (m.hp01 == null ? 1 : m.hp01) : 0))}%"></i></div><div class="s">${s}</div></div>`;
     }).join('');
     const c = g.combat && g.combat.active;
     $('activity').innerHTML = c ? `<span class="combat">FIGHTING ${esc(g.combat.enemyFaction || '')}${g.combat.enemies ? ' (' + g.combat.enemies + ')' : ''}</span>` : esc(g.activity || '');
