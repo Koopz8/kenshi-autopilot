@@ -26,7 +26,7 @@ static class Jobs
         ("Grudges", "Only the faction it holds a grudge against"),
     ];
 
-    public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Loot = true, Trade = true, Recruit = true, Bounty = true, Conquest = true, Escape = true, Training = true, Travel = true, Follow = true;
+    public static volatile bool Retreat = true, Medic = true, Carry = true, PlayDead = true, Fights = true, Loot = true, Trade = true, Recruit = true, Bounty = true, Conquest = true, Escape = true, Training = true, Base = true, Travel = true, Follow = true;
 
     public static readonly (string Name, string Tip, Func<bool> Get, Action<bool> Set)[] All =
     [
@@ -42,6 +42,7 @@ static class Jobs
         ("Take towns",   "With 4+ standing, attack towns of factions at war with it", () => Conquest, v => Conquest = v),
         ("Escape",       "Caged or chained: pick the locks after dark, then rebel or run", () => Escape, v => Escape = v),
         ("Training",     "Spend two hours at a town's training dummies, once a day", () => Training, v => Training = v),
+        ("Build a base", "With 3+ people and 3000 cats, buy materials and build an outpost to come home to", () => Base, v => Base = v),
         ("Travel",       "Walk to towns it hasn't seen lately",               () => Travel,   v => Travel = v),
         ("Director cam", "The camera cuts to the action, zooms for fights and goes letterbox for big moments (Ctrl+Shift+F)", () => Follow, v => Follow = v),
     ];

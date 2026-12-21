@@ -67,7 +67,7 @@ static class Panel
         (string, string)[] tally =
         [
             ("Fights won", "fight_won"), ("Fights picked", "fight_picked"), ("Retreats", "retreat"),
-            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"), ("Trips to a trader", "trade"), ("Looted", "loot"), ("Recruited", "recruit"), ("Bounties", "bounty"), ("Towns taken", "town_taken"), ("Training sessions", "training"),
+            ("Patched up", "medic"), ("Played dead", "play_dead"), ("Towns reached", "arrived"), ("Trips to a trader", "trade"), ("Looted", "loot"), ("Recruited", "recruit"), ("Bounties", "bounty"), ("Towns taken", "town_taken"), ("Training sessions", "training"), ("Outposts built", "base_built"),
         ];
         float half = r.Width / 2;
         for (int i = 0; i < tally.Length; i++)

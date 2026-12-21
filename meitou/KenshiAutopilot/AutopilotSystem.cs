@@ -87,7 +87,7 @@ sealed partial class AutopilotSystem : ITickSystem
         if (world.Tick >= _nextStatus)
         {
             _nextStatus = world.Tick + 30 * Second;
-            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, bodies={v.Bodies.Count} fought={_fought.Count} looted={_looted.Count} {_captives.Status} bodyBounty={BodyBounty(world, v)}, "
+            _c.Log($"status: {v.Standing}/{v.Members.Count(m => !m.Dead)} standing, {v.Foes.Count(f => !f.Down)} hostiles near, bodies={v.Bodies.Count} fought={_fought.Count} looted={_looted.Count} {_captives.Status} bodyBounty={BodyBounty(world, v)}, base={_base} mats={Carried(world, v, Meitou.Data.Gameplay.Construction.BuildingBuildData.BuildingMaterialsItem)}/{_materialsNeeded} spot={_spotScore:0}, "
                  + $"combat={v.InCombat}, retreating={_retreating}, heading={_townName ?? "-"}, {v.Money}c");
         }
         if (!_started)
@@ -97,6 +97,16 @@ sealed partial class AutopilotSystem : ITickSystem
             _fate = new Fate(world, v);
             _log.Record("fate", $"Fate deals: {_fate.Line}");
             _fate.Write(_c);
+            if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_BASE_MATS") is not null)
+                foreach (var giver in v.Members)
+                    _c.Enqueue(new Meitou.Simulation.DebugGiveItem(giver.Id, Meitou.Data.Gameplay.Construction.BuildingBuildData.BuildingMaterialsItem, 6) { Tick = world.Tick + 1 });
+            if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_BUILDINGS") is not null)
+            {
+                var cs = world.SystemOf<Meitou.Simulation.Construction.ConstructionSystem>();
+                foreach (var r in world.Players.Factions[0].Research.Offered(false, true).OrderBy(x => x))
+                    if (cs?.Data(r) is { } d)
+                        _c.Log($"building: {r} | {d.Name} | {d.Category} | mats {d.BuildMaterials} {string.Join(",", d.Materials.Select(m => m.Item + "x" + m.Required))} | town {d.CreatesPlayerTown}");
+            }
         }
 
         if (_fate?.Drift(world, v, false) is { } mood) { _log.Record("mood", $"The mood shifts: {mood}"); _fate.Write(_c); }
@@ -124,6 +134,7 @@ sealed partial class AutopilotSystem : ITickSystem
                 f => _pop is { } p && p.Data.Relations.Knows(f) && p.Data.Relations.IsHostile(world.Players.Factions[0].Index, f))) { _doing = "Picking up a wanted captive"; return; }
         if (Siege(world, v)) { _doing = SiegeStatus; return; }
         if (Jobs.Fights && PickFight(v, world.Tick)) { _doing = "Picking a fight"; return; }
+        if (Outpost(world, v)) { if (_base != BaseStep.Building) _doing = _base == BaseStep.Siting ? "Looking for open ground for a home" : _doing; return; }
         if (Train(world, v, _lastTown)) { _doing = $"Training at {_trainTown}"; return; }
         if (_shop.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Trading"; return; }
         if (_recruit.Run(world, v)) { _travelSince = Math.Max(_travelSince, world.Tick + 20 * Second); _doing = "Recruiting"; return; }

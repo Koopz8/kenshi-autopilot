@@ -24,7 +24,9 @@ sealed class Shopping(ModContext c, Chronicle log, PopulationSystem? pop)
     int _sold, _boughtFood, _boughtKits;
     readonly HashSet<string> _unsellable = new();
 
-    public bool Wanted;                                           // set on arrival in a town
+    public bool Wanted;
+    public int MaterialsWanted;                                   // building materials to have on hand (the outpost)
+    int _boughtMaterials, _matTries, _matInto, _matHad, _matStart = -1;                                           // set on arrival in a town
 
     public bool Busy => _step != Step.Idle;
 
@@ -71,7 +73,7 @@ sealed class Shopping(ModContext c, Chronicle log, PopulationSystem? pop)
         var customer = v.Up.OrderBy(m => Vector3.DistanceSquared(m.Pos, best.Pos)).FirstOrDefault();
         if (customer is null) return false;
         _customer = customer.Id; _trader = best.Id; _traderName = best.Name;
-        _earned = _spent = 0; _sold = _boughtFood = _boughtKits = 0;
+        _earned = _spent = 0; _sold = _boughtFood = _boughtKits = _boughtMaterials = _matTries = _matInto = 0; _matStart = -1;
         _deadline = tick + 60 * Second;
         _step = Step.Walking;
         c.Enqueue(new OpenTrade(_customer, _trader) { Tick = tick + 1 });
@@ -89,6 +91,7 @@ sealed class Shopping(ModContext c, Chronicle log, PopulationSystem? pop)
                 if (g.Section is not ("main" or "backpack_content") || g.UnitPrice <= 0) continue;
                 if (g.Stolen && !view.BuysStolen) continue;
                 if (_unsellable.Contains(g.Record) || _unsellable.Contains(g.Record + "#" + g.Index)) continue;
+                if (g.Record == Meitou.Data.Gameplay.Construction.BuildingBuildData.BuildingMaterialsItem) continue;   // kept for the outpost
                 var info = items.Info(g.Record);
                 if (info is null || info.IsFood || info.Function is ItemInfo.FirstAidKitFunction or ItemInfo.SplintKitFunction) continue;
                 if (g.Price > view.ShopMoney) { _unsellable.Add(g.Record); continue; }
@@ -121,6 +124,29 @@ sealed class Shopping(ModContext c, Chronicle log, PopulationSystem? pop)
                 return true;
             }
         }
+        // Building materials for the outpost: bulky, so spread over whoever has room. Each
+        // member near the trader is tried in turn; a buy that didn't land moves to the next.
+        if (MaterialsWanted > 0 && _matTries < 8)
+        {
+            const string Mats = Meitou.Data.Gameplay.Construction.BuildingBuildData.BuildingMaterialsItem;
+            int have = view.GoodsOf.Values.Sum(goods => goods.Where(g => g.Record == Mats).Sum(g => g.Quantity));
+            if (_matTries > 0 && have <= _matHad) _matInto++;          // the last one didn't fit
+            _matHad = have;
+            if (_matStart < 0) _matStart = have;
+            _boughtMaterials = have - _matStart;
+            var mats = view.Stock.FirstOrDefault(s => s.Record == Mats && s.UnitPrice > 0);
+            var into = view.GoodsOf.Keys.Skip(_matInto).FirstOrDefault();
+            if (mats is not null && have < MaterialsWanted && !into.IsNone)
+            {
+                int qty = (int)Math.Min(Math.Min(MaterialsWanted - have, mats.Quantity), money * 2 / 3 / mats.UnitPrice);
+                if (qty > 0)
+                {
+                    c.Enqueue(new BuyItem(mats.Token, qty) { Into = into, Tick = tick + 1 });
+                    _matTries++; _spent += qty * mats.UnitPrice;
+                    return true;
+                }
+            }
+        }
         if (!kit && _boughtKits == 0)
         {
             var aid = view.Stock.Where(s => items.Info(s.Record)?.Function == ItemInfo.FirstAidKitFunction && s.UnitPrice <= money / 3)
@@ -144,6 +170,7 @@ sealed class Shopping(ModContext c, Chronicle log, PopulationSystem? pop)
             if (_sold > 0) parts.Add($"sold {_sold} lot{(_sold == 1 ? "" : "s")} for {_earned} cats");
             if (_boughtFood > 0) parts.Add($"bought {_boughtFood} food");
             if (_boughtKits > 0) parts.Add("bought a first aid kit");
+            if (_boughtMaterials > 0) parts.Add($"bought {_boughtMaterials} building materials");
             if (parts.Count > 0) log.Record("trade", $"Traded with {_traderName}: {string.Join(", ", parts)}");
             else if (why is not null) log.Record("trade_fail", $"Wanted to trade with {_traderName} but {why}");
         }
