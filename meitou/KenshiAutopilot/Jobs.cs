@@ -52,7 +52,7 @@ static class Shown
 {
     static readonly object Lock = new();
     static string _doing = "Waiting for a game", _squad = "", _heading = "";
-    public static volatile string Fate = "", Goal = "";
+    public static volatile string Fate = "", Goal = "", Stream = "";
 
     public static void Set(string doing, string squad, string heading) { lock (Lock) { _doing = doing; _squad = squad; _heading = heading; } }
     public static void Doing(string doing) { lock (Lock) _doing = doing; }

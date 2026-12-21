@@ -31,7 +31,10 @@ public sealed class AutopilotMod : IMod
     public void Initialize(ModContext c)
     {
         var chronicle = new Chronicle(c);
-        c.AddSystem("autopilot", b => s_current = new AutopilotSystem(c, chronicle, b.Find<PopulationSystem>()), SystemAnchor.End);
+        var stream = new StreamLink(c, chronicle);
+        stream.StatsFrom(chronicle);
+        if (stream.Active) Jobs.Follow = true;            // a stream always wants the director
+        c.AddSystem("autopilot", b => s_current = new AutopilotSystem(c, chronicle, b.Find<PopulationSystem>(), stream), SystemAnchor.End);
         c.AddFrame(f => { if (Engaged) { s_current?.Frame(f); if (Jobs.Follow) Director.Frame(f.Snapshot); } });
         if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_CAMERA") is not null)
         {

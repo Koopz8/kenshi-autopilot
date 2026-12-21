@@ -34,8 +34,11 @@ sealed class Chronicle
         return $"Day {day}, {minutes / 60:00}:{minutes % 60:00}";
     }
 
+    public event Action<string, string>? Recorded;
+
     public void Record(string kind, string text)
     {
+        try { Recorded?.Invoke(kind, text); } catch (Exception) { }
         lock (_lock)
         {
             Counts[kind] = Counts.GetValueOrDefault(kind) + 1;

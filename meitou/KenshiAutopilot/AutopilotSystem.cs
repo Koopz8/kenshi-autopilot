@@ -31,7 +31,8 @@ sealed partial class AutopilotSystem : ITickSystem
     int _foesAtStart;
 
     readonly Shopping _shop;
-    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop) { _c = c; _log = log; _pop = pop; _shop = new Shopping(c, log, pop); _recruit = new Recruiting(c, log, pop); _captives = new Captives(c, log); }
+    readonly StreamLink _stream;
+    public AutopilotSystem(ModContext c, Chronicle log, PopulationSystem? pop, StreamLink stream) { _c = c; _log = log; _pop = pop; _stream = stream; _shop = new Shopping(c, log, pop); _recruit = new Recruiting(c, log, pop); _captives = new Captives(c, log); }
     readonly Recruiting _recruit;
     public void Frame(ModFrame f) => _recruit.Frame(f);
     readonly Captives _captives;
@@ -78,8 +79,11 @@ sealed partial class AutopilotSystem : ITickSystem
         _log.Hours = world.GameHours;
         if (!AutopilotMod.Engaged) return;
         var v = SquadView.Read(world, _pop);
+        if (v is not null) _stream.Watch(v, _log);
+        if (_stream.Active && !_stream.Tick(world, v, _log, _fate, _doing, _townName ?? (_lastTown is { } lt ? $"Near {lt}" : "Wilderness"), Shown.Goal)) return;
         if (v is null || v.Members.Count == 0)
         {
+            if (_wasFighting) { _wasFighting = false; _retreating = false; _pickedFight = false; _log.Record("fight_lost", "Beaten: everyone went down"); }
             if (!_allDown && _started) { _allDown = true; _log.Record("all_down", "Everyone is down. Waiting to see who gets up"); }
             return;
         }
@@ -176,7 +180,15 @@ sealed partial class AutopilotSystem : ITickSystem
 
     void FightBookkeeping(SquadView v, long tick)
     {
-        if (v.InCombat && !_wasFighting) _foesAtStart = v.Foes.Count(f => !f.Down);
+        if (v.InCombat && !_wasFighting)
+        {
+            _foesAtStart = v.Foes.Count(f => !f.Down);
+            _stream.FightId++;
+            _stream.Enemies = _foesAtStart;
+            int top = v.Foes.Where(f => !f.Down).GroupBy(f => f.Faction).OrderByDescending(g => g.Count()).Select(g => g.Key).DefaultIfEmpty(-1).First();
+            _stream.EnemyFaction = top >= 0 && _pop?.Data.FactionRecord(top)?.Name is { } fn ? fn : v.Foes.FirstOrDefault()?.Name ?? "Someone";
+            if (_stream.Active && _stream.Live) _stream.Event("FIGHT_START", $"Fight #{_stream.FightId}: {v.Standing} of us against {_foesAtStart} {_stream.EnemyFaction}");
+        }
         if (!v.InCombat && _wasFighting)
         {
             int downFoes = v.Foes.Count(f => f.Down);

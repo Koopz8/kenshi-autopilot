@@ -61,6 +61,7 @@ static class Panel
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Heading for", heading.Length > 0 ? heading : "-"); y += 26;
         if (Jobs.Follow && Director.Showing.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Camera on", Fit(Director.Showing, 48)); y += 26; }
         if (Shown.Goal.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Goal", Shown.Goal); y += 26; }
+        if (Shown.Stream.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Kenshi Bets", Shown.Stream); y += 26; }
         if (Shown.Fate.Length > 0) { ui.Text(Fit(Shown.Fate, 66), r.X, y, 11, Dim); y += 18; }
         y += 4;
         ui.Rule(r.X, y, r.Width, soft: true); y += 10;
