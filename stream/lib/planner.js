@@ -103,12 +103,20 @@ class Planner {
       personality: pers.name,
       doctrine,
       fightTargets: TARGETS[goal],
-      gameSpeed: start.gameSpeed || this.cfg.gameSpeed || 3,
-      maxRealMinutes: start.maxRealMinutes || this.cfg.maxRealMinutes || 35,
+      // Which game plays it: 're_kenshi' (Kenshi + RE_Kenshi plugin) or 'meitou'.
+      // Per-client speed/length: Meitou snaps speed to 1/2/5, so it runs at 2 for
+      // longer to cover the same ~33 game hours the hour lines assume.
+      client: this.cfg.client || 're_kenshi',
+      gameSpeed: start.gameSpeed || this.clientCfg().gameSpeed || this.cfg.gameSpeed || 3,
+      maxRealMinutes: start.maxRealMinutes || this.clientCfg().maxRealMinutes || this.cfg.maxRealMinutes || 35,
       maxGameDays: start.maxGameDays || this.cfg.maxGameDays || 15,
       squadName: 'The ' + R.pick(ADJ) + ' ' + R.pick(NOUN),
     };
   }
 }
+
+Planner.prototype.clientCfg = function () {
+  return ((this.cfg.clients || {})[this.cfg.client || 're_kenshi']) || {};
+};
 
 module.exports = { Planner, GOAL_NAMES, PERSONALITIES };

@@ -1,11 +1,23 @@
 {
   "port": 7777,
   "kenshiDir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Kenshi",
-
-  "twitch":  { "channel": "", "botUsername": "", "oauthToken": "" },
-  "kick":    { "channel": "", "chatroomId": "", "accessToken": "", "broadcasterUserId": "" },
-  "youtube": { "apiKey": "", "channelId": "", "videoId": "", "pollSeconds": 20 },
-
+  "twitch": {
+    "channel": "",
+    "botUsername": "",
+    "oauthToken": ""
+  },
+  "kick": {
+    "channel": "",
+    "chatroomId": "",
+    "accessToken": "",
+    "broadcasterUserId": ""
+  },
+  "youtube": {
+    "apiKey": "",
+    "channelId": "",
+    "videoId": "",
+    "pollSeconds": 20
+  },
   "betWindowSeconds": 150,
   "resultsSeconds": 35,
   "loadTimeoutSeconds": 300,
@@ -17,13 +29,11 @@
   "voteFirstAfterMinutes": 5,
   "voteEveryMinutes": 8,
   "voteWindowSeconds": 60,
-
   "gameSpeed": 3,
   "maxRealMinutes": 20,
   "maxGameDays": 15,
   "queueLength": 3,
   "noRepeatWithin": 5,
-
   "startingPoints": 1000,
   "bailoutPoints": 100,
   "dripPoints": 25,
@@ -32,5 +42,16 @@
   "houseSeed": 500,
   "minBet": 10,
   "maxBet": 0,
-  "confirmBets": false
+  "confirmBets": false,
+  "client": "re_kenshi",
+  "clients": {
+    "re_kenshi": {
+      "gameSpeed": 3,
+      "maxRealMinutes": 20
+    },
+    "meitou": {
+      "gameSpeed": 2,
+      "maxRealMinutes": 30
+    }
+  }
 }

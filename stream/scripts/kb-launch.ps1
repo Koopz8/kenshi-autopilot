@@ -22,6 +22,14 @@ $t0 = Get-Date
 if (-not (Test-Path $RunFile)) { Write-Host "no run file $RunFile" -ForegroundColor Red; exit 2 }
 $run = Get-Content $RunFile -Raw | ConvertFrom-Json
 
+# --- Meitou client: its own launcher (same contract: PID last, 4 foreign game, 5 lock held)
+if ($run.client -eq 'meitou') {
+    $ml = 'C:\Users\mason\dev\kenshi-autopilot\tools\kb-meitou-launch.ps1'
+    if (-not (Test-Path $ml)) { Write-Host "Meitou launcher missing: $ml" -ForegroundColor Red; exit 2 }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $ml -RunFile $RunFile
+    exit $LASTEXITCODE
+}
+
 if (-not (Enter-KbLock)) { exit 5 }
 
 # --- the game --------------------------------------------------------------

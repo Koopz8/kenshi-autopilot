@@ -1,176 +1,246 @@
 {
-  "current_scene": "Kenshi Bets",
-  "current_program_scene": "Kenshi Bets",
-  "scene_order": [
-    {
-      "name": "Kenshi Bets"
-    }
-  ],
-  "name": "Kenshi Bets",
-  "sources": [
-    {
-      "prev_ver": 553648131,
-      "name": "Kenshi Bets",
-      "uuid": "a6255d2a-6c49-4e3b-9d5c-0a439346302f",
-      "id": "scene",
-      "versioned_id": "scene",
-      "settings": {
-        "id_counter": 2,
-        "custom_size": false,
-        "items": [
-          {
+    "current_scene": "Kenshi Bets",
+    "current_program_scene": "Kenshi Bets",
+    "scene_order": [
+        {
+            "name": "Kenshi Bets"
+        }
+    ],
+    "name": "Kenshi Bets",
+    "sources": [
+        {
+            "prev_ver": 553648131,
+            "name": "Kenshi Bets",
+            "uuid": "a6255d2a-6c49-4e3b-9d5c-0a439346302f",
+            "id": "scene",
+            "versioned_id": "scene",
+            "settings": {
+                "id_counter": 3,
+                "custom_size": false,
+                "items": [
+                    {
+                        "name": "Meitou",
+                        "source_uuid": "dd15b493-04b3-4b65-a9b3-b57169642fc4",
+                        "visible": true,
+                        "locked": true,
+                        "rot": 0.0,
+                        "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                        },
+                        "scale": {
+                            "x": 1.0,
+                            "y": 1.0
+                        },
+                        "align": 5,
+                        "bounds_type": 2,
+                        "bounds_align": 0,
+                        "bounds_crop": false,
+                        "bounds": {
+                            "x": 1920.0,
+                            "y": 1080.0
+                        },
+                        "crop_left": 0,
+                        "crop_top": 0,
+                        "crop_right": 0,
+                        "crop_bottom": 0,
+                        "id": 3,
+                        "group_item_backup": false,
+                        "scale_filter": "disable",
+                        "blend_method": "default",
+                        "blend_type": "normal",
+                        "show_transition": {
+                            "duration": 0
+                        },
+                        "hide_transition": {
+                            "duration": 0
+                        },
+                        "private_settings": {}
+                    },
+                    {
+                        "name": "Kenshi",
+                        "source_uuid": "94123e5b-df77-4fcd-9843-187129a41235",
+                        "visible": true,
+                        "locked": true,
+                        "rot": 0.0,
+                        "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                        },
+                        "scale": {
+                            "x": 1.0,
+                            "y": 1.0
+                        },
+                        "align": 5,
+                        "bounds_type": 2,
+                        "bounds_align": 0,
+                        "bounds_crop": false,
+                        "bounds": {
+                            "x": 1920.0,
+                            "y": 1080.0
+                        },
+                        "crop_left": 0,
+                        "crop_top": 0,
+                        "crop_right": 0,
+                        "crop_bottom": 0,
+                        "id": 1,
+                        "group_item_backup": false,
+                        "scale_filter": "disable",
+                        "blend_method": "default",
+                        "blend_type": "normal",
+                        "show_transition": {
+                            "duration": 0
+                        },
+                        "hide_transition": {
+                            "duration": 0
+                        },
+                        "private_settings": {}
+                    },
+                    {
+                        "name": "Kenshi Bets overlay",
+                        "source_uuid": "05c09ef7-3c47-43cf-9cbb-37dd33be6ebc",
+                        "visible": true,
+                        "locked": true,
+                        "rot": 0.0,
+                        "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                        },
+                        "scale": {
+                            "x": 1.0,
+                            "y": 1.0
+                        },
+                        "align": 5,
+                        "bounds_type": 2,
+                        "bounds_align": 0,
+                        "bounds_crop": false,
+                        "bounds": {
+                            "x": 1920.0,
+                            "y": 1080.0
+                        },
+                        "crop_left": 0,
+                        "crop_top": 0,
+                        "crop_right": 0,
+                        "crop_bottom": 0,
+                        "id": 2,
+                        "group_item_backup": false,
+                        "scale_filter": "disable",
+                        "blend_method": "default",
+                        "blend_type": "normal",
+                        "show_transition": {
+                            "duration": 0
+                        },
+                        "hide_transition": {
+                            "duration": 0
+                        },
+                        "private_settings": {}
+                    }
+                ]
+            },
+            "mixers": 0,
+            "sync": 0,
+            "flags": 0,
+            "volume": 1.0,
+            "balance": 0.5,
+            "enabled": true,
+            "muted": false,
+            "monitoring_type": 0,
+            "private_settings": {}
+        },
+        {
+            "prev_ver": 553648131,
             "name": "Kenshi",
-            "source_uuid": "94123e5b-df77-4fcd-9843-187129a41235",
-            "visible": true,
-            "locked": true,
-            "rot": 0.0,
-            "pos": {
-              "x": 0.0,
-              "y": 0.0
+            "uuid": "94123e5b-df77-4fcd-9843-187129a41235",
+            "id": "game_capture",
+            "versioned_id": "game_capture",
+            "settings": {
+                "capture_mode": "window",
+                "window": "Kenshi:OgreD3D11Wnd:Kenshi_x64.exe",
+                "priority": 2,
+                "capture_audio": true,
+                "capture_cursor": false,
+                "allow_transparency": false,
+                "anti_cheat_hook": true
             },
-            "scale": {
-              "x": 1.0,
-              "y": 1.0
-            },
-            "align": 5,
-            "bounds_type": 2,
-            "bounds_align": 0,
-            "bounds_crop": false,
-            "bounds": {
-              "x": 1920.0,
-              "y": 1080.0
-            },
-            "crop_left": 0,
-            "crop_top": 0,
-            "crop_right": 0,
-            "crop_bottom": 0,
-            "id": 1,
-            "group_item_backup": false,
-            "scale_filter": "disable",
-            "blend_method": "default",
-            "blend_type": "normal",
-            "show_transition": {
-              "duration": 0
-            },
-            "hide_transition": {
-              "duration": 0
-            },
+            "mixers": 255,
+            "sync": 0,
+            "flags": 0,
+            "volume": 1.0,
+            "balance": 0.5,
+            "enabled": true,
+            "muted": false,
+            "push-to-mute": false,
+            "push-to-talk": false,
+            "monitoring_type": 0,
             "private_settings": {}
-          },
-          {
+        },
+        {
+            "prev_ver": 553648131,
             "name": "Kenshi Bets overlay",
-            "source_uuid": "05c09ef7-3c47-43cf-9cbb-37dd33be6ebc",
-            "visible": true,
-            "locked": true,
-            "rot": 0.0,
-            "pos": {
-              "x": 0.0,
-              "y": 0.0
+            "uuid": "05c09ef7-3c47-43cf-9cbb-37dd33be6ebc",
+            "id": "browser_source",
+            "versioned_id": "browser_source",
+            "settings": {
+                "url": "http://localhost:7777/overlay",
+                "width": 1920,
+                "height": 1080,
+                "fps": 30,
+                "fps_custom": false,
+                "shutdown": false,
+                "restart_when_active": false,
+                "reroute_audio": false,
+                "css": "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
             },
-            "scale": {
-              "x": 1.0,
-              "y": 1.0
-            },
-            "align": 5,
-            "bounds_type": 2,
-            "bounds_align": 0,
-            "bounds_crop": false,
-            "bounds": {
-              "x": 1920.0,
-              "y": 1080.0
-            },
-            "crop_left": 0,
-            "crop_top": 0,
-            "crop_right": 0,
-            "crop_bottom": 0,
-            "id": 2,
-            "group_item_backup": false,
-            "scale_filter": "disable",
-            "blend_method": "default",
-            "blend_type": "normal",
-            "show_transition": {
-              "duration": 0
-            },
-            "hide_transition": {
-              "duration": 0
-            },
+            "mixers": 0,
+            "sync": 0,
+            "flags": 0,
+            "volume": 1.0,
+            "balance": 0.5,
+            "enabled": true,
+            "muted": true,
+            "monitoring_type": 0,
             "private_settings": {}
-          }
-        ]
-      },
-      "mixers": 0,
-      "sync": 0,
-      "flags": 0,
-      "volume": 1.0,
-      "balance": 0.5,
-      "enabled": true,
-      "muted": false,
-      "monitoring_type": 0,
-      "private_settings": {}
-    },
-    {
-      "prev_ver": 553648131,
-      "name": "Kenshi",
-      "uuid": "94123e5b-df77-4fcd-9843-187129a41235",
-      "id": "game_capture",
-      "versioned_id": "game_capture",
-      "settings": {
-        "capture_mode": "window",
-        "window": "Kenshi:OgreD3D11Wnd:Kenshi_x64.exe",
-        "priority": 2,
-        "capture_audio": true,
-        "capture_cursor": false,
-        "allow_transparency": false,
-        "anti_cheat_hook": true
-      },
-      "mixers": 255,
-      "sync": 0,
-      "flags": 0,
-      "volume": 1.0,
-      "balance": 0.5,
-      "enabled": true,
-      "muted": false,
-      "push-to-mute": false,
-      "push-to-talk": false,
-      "monitoring_type": 0,
-      "private_settings": {}
-    },
-    {
-      "prev_ver": 553648131,
-      "name": "Kenshi Bets overlay",
-      "uuid": "05c09ef7-3c47-43cf-9cbb-37dd33be6ebc",
-      "id": "browser_source",
-      "versioned_id": "browser_source",
-      "settings": {
-        "url": "http://localhost:7777/overlay",
-        "width": 1920,
-        "height": 1080,
-        "fps": 30,
-        "fps_custom": false,
-        "shutdown": false,
-        "restart_when_active": false,
-        "reroute_audio": false,
-        "css": "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
-      },
-      "mixers": 0,
-      "sync": 0,
-      "flags": 0,
-      "volume": 1.0,
-      "balance": 0.5,
-      "enabled": true,
-      "muted": true,
-      "monitoring_type": 0,
-      "private_settings": {}
-    }
-  ],
-  "groups": [],
-  "quick_transitions": [],
-  "transitions": [],
-  "saved_projectors": [],
-  "current_transition": "Fade",
-  "transition_duration": 300,
-  "preview_locked": false,
-  "scaling_enabled": false,
-  "modules": {},
-  "version": 2
+        },
+        {
+            "versioned_id": "window_capture",
+            "id": "window_capture",
+            "name": "Meitou",
+            "uuid": "dd15b493-04b3-4b65-a9b3-b57169642fc4",
+            "settings": {
+                "window": "Meitou:Meitou:MeitouClient.exe",
+                "priority": 2,
+                "method": 2,
+                "cursor": false,
+                "client_area": true,
+                "compatibility": false
+            },
+            "enabled": true,
+            "flags": 0,
+            "volume": 1.0,
+            "balance": 0.5,
+            "mixers": 255,
+            "sync": 0,
+            "monitoring_type": 0,
+            "muted": false,
+            "private_settings": {},
+            "push-to-mute": false,
+            "push-to-mute-delay": 0,
+            "push-to-talk": false,
+            "push-to-talk-delay": 0,
+            "hotkeys": {},
+            "deinterlace_mode": 0,
+            "deinterlace_field_order": 0,
+            "prev_ver": 503316483
+        }
+    ],
+    "groups": [],
+    "quick_transitions": [],
+    "transitions": [],
+    "saved_projectors": [],
+    "current_transition": "Fade",
+    "transition_duration": 300,
+    "preview_locked": false,
+    "scaling_enabled": false,
+    "modules": {},
+    "version": 2
 }

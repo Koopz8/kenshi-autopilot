@@ -139,6 +139,7 @@ const server = http.createServer((req, res) => {
     if (a === 'pause') show.paused = true;
     if (a === 'resume') show.paused = false;
     if (a === 'reload-starts') planner.setStarts(loadStarts());
+    if (a === 'client') { const c = url.searchParams.get('c'); if (c === 'meitou' || c === 're_kenshi') { cfg.client = c; log(`admin: client -> ${c} (from the next run)`); } }
     if (a === 'test-bet') onMessage({ platform: 'twitch', name: url.searchParams.get('name') || 'host', text: url.searchParams.get('text') || '', mod: true });
     log(`admin: ${a}`);
     res.writeHead(200, { 'Content-Type': 'application/json' });

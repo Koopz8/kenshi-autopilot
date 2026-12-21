@@ -7,6 +7,15 @@
 param([switch]$KeepState, [switch]$KeepLock)
 . (Join-Path $PSScriptRoot 'kb-common.ps1')
 
+# A Meitou run (kb-meitou-launch.ps1) is closed by its own kill script.
+$mk = 'C:\Users\mason\dev\kenshi-autopilot\tools\kb-meitou-kill.ps1'
+if ((Test-Path (Join-Path $KbDir 'kb-meitou.pid')) -and (Test-Path $mk)) {
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mk)
+    if ($KeepState) { $a += '-KeepState' }
+    if ($KeepLock) { $a += '-KeepLock' }
+    & powershell @a
+}
+
 $p = Get-KbKenshi
 if ($p) {
     Stop-Process -Id $p.Id -Force
