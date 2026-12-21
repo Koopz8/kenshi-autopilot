@@ -53,7 +53,8 @@ sealed class StreamLink
     readonly Queue<string> _agent = new();
     bool _heldReady, _hideHud = true;
     volatile bool _goSeen;
-    DateTime _lastProgress = DateTime.UtcNow, _nobodyUpSince = DateTime.MaxValue;
+    // The player faction's purse: read directly, since the squad view is missing when everyone is down.
+    static long Money(World world) => world.Players.Factions.Count > 0 ? world.Players.Factions[0].Money : 0;
     System.Numerics.Vector3 _lastCentre;
 
     // The game's own control channel (--control-dir): one command file at a time.
@@ -191,7 +192,7 @@ sealed class StreamLink
             var e = new JsonObject { ["seq"] = ++_seq, ["day"] = day, ["kind"] = kind, ["text"] = text };
             if (kind is "FIGHT_WON" or "FIGHT_LOST" or "FIGHT_PICKED") e["fight"] = FightId;
             _events.Add(e);
-            _lastProgress = DateTime.UtcNow;
+            _progress = true;
             if (_events.Count > 30) _events.RemoveAt(0);
         }
     }
@@ -213,7 +214,8 @@ sealed class StreamLink
         }
         if (!Live && _goSeen)
         {
-            Live = true; _liveAt = now; _hoursStart = world.GameHours; _lastProgress = now;
+            Live = true; _liveAt = now; _hoursStart = world.GameHours;
+            _catsStart = Money(world);
             log.Record("stream_live", "Bets are locked. The run is live");
         }
         if (Live && EndReason is null && now >= _nextPoll)
@@ -223,7 +225,6 @@ sealed class StreamLink
         }
         if (Live && v is not null)
         {
-            if (_catsStart < 0) _catsStart = v.Money;
             _maxSize = Math.Max(_maxSize, v.Members.Count);
         }
         var all = SquadView.Everyone(world);
@@ -239,7 +240,7 @@ sealed class StreamLink
             if (_maxSize > 0 && (living.Count == 0 || living.All(m => m.Animal))) End("wipe", log);
             else if (_maxRealMinutes > 0 && now - _liveAt > TimeSpan.FromMinutes(_maxRealMinutes)) End("timeout", log);
             else if (_maxGameDays > 0 && hours >= _maxGameDays * 24) End("timeout", log);
-            else if (Stalled(v, now)) End("stalled", log);
+            else if (Stalled(world, v)) End("stalled", log);
         }
         if (now >= _nextWrite) { _nextWrite = now.AddSeconds(2); Write(world, v, fate, doing, location, goal); }
         return Live && EndReason is null;
@@ -265,13 +266,20 @@ sealed class StreamLink
         catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException) { }
     }
 
-    // Nobody able to act for 8 minutes, or 20 minutes with no events and no movement.
-    bool Stalled(SquadView? v, DateTime now)
+    // Stalled, in game time (knockouts in Kenshi last hours): nobody conscious for a
+    // whole game day, or a game day with no events and nobody moving.
+    double _nobodyUpSinceH = -1, _lastProgressH = -1;
+    volatile bool _progress;
+    bool Stalled(World world, SquadView? v)
     {
-        bool anyoneUp = _crew.Any(m => !m.Dead && !m.Down && !m.Enslaved && !m.Animal);
-        if (anyoneUp) _nobodyUpSince = DateTime.MaxValue; else if (_nobodyUpSince == DateTime.MaxValue) _nobodyUpSince = now;
-        if (v is not null && SquadView.Flat(v.Centre, _lastCentre) > 60) { _lastCentre = v.Centre; _lastProgress = now; }
-        return now - _nobodyUpSince > TimeSpan.FromMinutes(8) || now - _lastProgress > TimeSpan.FromMinutes(20);
+        double h = world.GameHours;
+        if (_lastProgressH < 0) _lastProgressH = h;
+        bool anyoneUp = _crew.Any(m => !m.Dead && !m.Down && !m.Animal);
+        if (anyoneUp) _nobodyUpSinceH = -1; else if (_nobodyUpSinceH < 0) _nobodyUpSinceH = h;
+        var at = _crew.Where(m => !m.Dead).Select(m => m.Pos).DefaultIfEmpty(_lastCentre).First();
+        if (SquadView.Flat(at, _lastCentre) > 60) { _lastCentre = at; _progress = true; }
+        if (_progress) { _progress = false; _lastProgressH = h; }
+        return (_nobodyUpSinceH >= 0 && h - _nobodyUpSinceH > 24) || h - _lastProgressH > 24;
     }
 
     void End(string reason, Chronicle log)
@@ -302,7 +310,7 @@ sealed class StreamLink
             ["gameDay"] = (int)(hours / 24) + 1,
             ["gameHours"] = Math.Round(hours, 1),
             ["squad"] = new JsonObject { ["size"] = _crew.Count, ["alive"] = alive, ["down"] = down, ["dead"] = dead, ["enslaved"] = enslaved, ["maxSize"] = _maxSize, ["members"] = members },
-            ["cats"] = v?.Money ?? 0,
+            ["cats"] = Money(world),
             ["catsStart"] = Math.Max(0, _catsStart),
             ["enslaved"] = _enslaved,
             ["stats"] = Stats(),
