@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Kenshi Bets admin</title>
+<style>body{font-family:Segoe UI,sans-serif;background:#16120e;color:#e8d5a8;padding:24px;max-width:900px}
+button{font-size:16px;padding:8px 14px;margin:4px;background:#c4552b;color:#fff;border:0;border-radius:4px;cursor:pointer}
+input{font-size:16px;padding:7px;width:300px}pre{background:#000a;padding:12px;font-size:12px;max-height:520px;overflow:auto}</style></head>
+<body><h2>Kenshi Bets: host controls</h2>
+<p><button data-a="skip">Skip / cancel this run (refunds)</button><button data-a="pause">Pause after this run</button><button data-a="resume">Resume</button><button data-a="reload-starts">Reload starts.json</button></p>
+<p>Test chat line as "host": <input id="t" value="!bet 1 over 100"><button id="send">Send</button></p>
+<p><a style="color:#f2c14e" href="/overlay" target="_blank">Open overlay</a></p>
+<pre id="s"></pre>
+<script>
+const post = (a, q) => fetch('/api/admin?a=' + a + (q || ''), { method: 'POST' });
+document.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => post(b.dataset.a)));
+document.getElementById('send').addEventListener('click', () => post('test-bet', '&text=' + encodeURIComponent(document.getElementById('t').value)));
+setInterval(async () => { const s = await (await fetch('/api/state')).json(); delete s.records; document.getElementById('s').textContent = JSON.stringify(s, null, 1); }, 1000);
+</script></body></html>

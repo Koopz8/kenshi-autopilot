@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kenshi Bets overlay</title>
+<style>
+  :root {
+    --sand: #e8d5a8; --sand-dim: #b9a77f; --rust: #c4552b; --rust-hi: #ff7a3d; --ink: rgba(18,14,10,.86);
+    --ink2: rgba(30,24,18,.92); --line: rgba(232,213,168,.18); --good: #9fd36b; --bad: #e0533a; --gold: #f2c14e; --flash: #ff3d2e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { font-family: "Segoe UI", "Trebuchet MS", sans-serif; color: var(--sand); }
+  .display { font-family: "Georgia", "Times New Roman", serif; letter-spacing: .06em; text-transform: uppercase; }
+  .panel { background: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 30px rgba(0,0,0,.45); }
+  .hidden { display: none !important; }
+
+  /* brand plate */
+  #brand { position: absolute; left: 28px; top: 24px; padding: 14px 22px 14px 18px; display: flex; gap: 18px; align-items: center; }
+  #logo { font-size: 34px; font-weight: 700; line-height: 1; color: var(--sand); }
+  #logo b { color: var(--rust-hi); }
+  #runline { font-size: 17px; color: var(--sand-dim); line-height: 1.35; }
+  #runline .start { color: var(--sand); font-weight: 700; font-size: 21px; }
+  #pill { font-size: 15px; font-weight: 800; padding: 6px 12px; border-radius: 4px; background: var(--rust); color: #fff; letter-spacing: .08em; }
+  #pill.live { background: #b3261e; animation: pulse 1.6s infinite; }
+  #pill.results { background: #6b8f3a; }
+  #timer { font-size: 26px; font-weight: 800; min-width: 70px; color: var(--gold); font-variant-numeric: tabular-nums; }
+  @keyframes pulse { 50% { opacity: .55; } }
+
+  /* markets board */
+  #board { position: absolute; right: 24px; top: 24px; width: 470px; max-height: 760px; display: flex; flex-direction: column; gap: 9px; }
+  .mk { padding: 10px 12px 9px; }
+  .mk.flash { border-color: var(--flash); box-shadow: 0 0 0 2px rgba(255,61,46,.35), 0 6px 30px rgba(0,0,0,.45); }
+  .mk.flash .mt::before { content: "FLASH  "; color: var(--flash); font-weight: 900; }
+  .mk .mh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .mk .mt { font-size: 18px; font-weight: 700; }
+  .mk .mt i { font-style: normal; color: var(--gold); margin-right: 6px; }
+  .mk .ms { font-size: 13px; color: var(--sand-dim); white-space: nowrap; }
+  .opt { position: relative; display: grid; grid-template-columns: 1fr 70px 78px; align-items: center; height: 28px; padding: 0 8px;
+         margin-top: 3px; border-radius: 3px; background: rgba(255,255,255,.04); overflow: hidden; font-size: 15px; }
+  .opt .bar { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(196,85,43,.32); transition: width .6s; }
+  .opt span { position: relative; }
+  .opt .ol { font-weight: 800; letter-spacing: .04em; }
+  .opt .oo { color: var(--gold); font-weight: 800; text-align: right; }
+  .opt .op { color: var(--sand-dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .mk.settled .opt { opacity: .35; }
+  .mk.settled .opt.win { opacity: 1; background: rgba(159,211,107,.18); }
+  .mk.settled .opt.win .ol::after { content: "  \2713"; color: var(--good); }
+  .mk.void { opacity: .45; }
+
+  /* squad strip */
+  #squad { position: absolute; left: 28px; bottom: 92px; padding: 12px 16px; min-width: 520px; max-width: 1300px; }
+  #squad .top { display: flex; gap: 22px; align-items: baseline; margin-bottom: 8px; font-size: 16px; color: var(--sand-dim); }
+  #squad .top b { color: var(--sand); font-size: 22px; }
+  #squad .top .day { color: var(--gold); font-weight: 800; font-size: 22px; }
+  #members { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mem { width: 118px; padding: 6px 8px; background: rgba(255,255,255,.05); border-radius: 4px; font-size: 13px; }
+  .mem .n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mem .hp { height: 5px; background: rgba(255,255,255,.1); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .mem .hp i { display: block; height: 100%; background: var(--good); }
+  .mem .s { font-size: 11px; color: var(--sand-dim); margin-top: 3px; letter-spacing: .05em; }
+  .mem.dead { opacity: .4; } .mem.dead .n { text-decoration: line-through; }
+  .mem.down .hp i { background: var(--gold); } .mem.slave .s { color: var(--rust-hi); }
+  #activity { margin-top: 8px; font-size: 15px; color: var(--sand); }
+  #activity .combat { color: var(--flash); font-weight: 800; }
+
+  /* ticker */
+  #ticker { position: absolute; left: 28px; right: 24px; bottom: 22px; height: 56px; display: flex; align-items: center; gap: 0; padding: 0 0 0 0; overflow: hidden; }
+  #ticker .lab { white-space: nowrap; flex-shrink: 0; height: 100%; display: flex; align-items: center; padding: 0 18px; background: var(--rust); color: #fff; font-weight: 900; letter-spacing: .1em; font-size: 15px; border-radius: 6px 0 0 6px; }
+  #feed { flex: 1; min-width: 0; overflow: hidden; display: flex; gap: 34px; padding-left: 20px; white-space: nowrap; font-size: 18px; }
+  #feed .e { color: var(--sand); } #feed .e.flash { color: var(--flash); font-weight: 700; } #feed .e.settle { color: var(--gold); }
+  #feed .e.system { color: var(--good); } #feed .e.vote { color: #7cc4ff; font-weight: 700; }
+  #vote { position: absolute; left: 28px; top: 140px; width: 420px; padding: 12px 16px; border-color: #7cc4ff; }
+  #vote h3 { font-size: 15px; color: #7cc4ff; letter-spacing: .15em; margin-bottom: 6px; } #vote .vr { display: grid; grid-template-columns: 100px 1fr 40px; gap: 8px; align-items: center; font-size: 16px; margin: 4px 0; }
+  #vote .vr .t { height: 10px; background: rgba(255,255,255,.08); border-radius: 5px; overflow: hidden; } #vote .vr .t i { display: block; height: 100%; background: #7cc4ff; }
+  #fate { font-size: 14px; color: var(--sand-dim); margin-top: 6px; }
+  #howto { flex-shrink: 0; margin-left: auto; padding: 0 18px; font-size: 15px; color: var(--sand-dim); white-space: nowrap; }
+  #howto b { color: var(--gold); }
+
+  /* big center cards */
+  .card { position: absolute; left: 718px; top: 50%; transform: translate(-50%, -50%); width: 1000px; padding: 34px 44px 30px; background: var(--ink2);
+          border: 1px solid rgba(232,213,168,.3); border-radius: 10px; box-shadow: 0 20px 80px rgba(0,0,0,.7); }
+  .card .kicker { font-size: 18px; color: var(--rust-hi); font-weight: 800; letter-spacing: .25em; }
+  .card h1 { font-size: 78px; line-height: 1.02; margin: 6px 0 8px; color: var(--sand); }
+  .card .blurb { font-size: 23px; color: var(--sand-dim); margin-bottom: 18px; }
+  .card .row { display: flex; gap: 30px; align-items: flex-start; }
+  .card .facts { flex: 1; font-size: 20px; line-height: 1.7; }
+  .card .facts b { color: var(--gold); }
+  .doct { width: 390px; }
+  .doct .d { display: grid; grid-template-columns: 130px 1fr; align-items: center; font-size: 15px; margin: 5px 0; color: var(--sand-dim); }
+  .doct .d .t { height: 9px; background: rgba(255,255,255,.08); border-radius: 5px; overflow: hidden; }
+  .doct .d .t i { display: block; height: 100%; background: linear-gradient(90deg, var(--rust), var(--rust-hi)); }
+  .card .cta { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .card .cta .how { font-size: 21px; } .card .cta .how b { color: var(--gold); }
+  .card .count { font-size: 54px; font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; }
+  .card .count small { display: block; font-size: 14px; color: var(--sand-dim); letter-spacing: .2em; text-align: right; font-weight: 700; }
+  .upnext { margin-top: 16px; font-size: 16px; color: var(--sand-dim); } .upnext b { color: var(--sand); }
+  #results h1.wipe { color: var(--bad); } #results h1.stalled { color: var(--rust-hi); } #results h1.timeout { color: var(--good); }
+  .resgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 30px; font-size: 19px; margin: 10px 0 6px; }
+  .resgrid div span { color: var(--gold); font-weight: 800; }
+  .winners { display: flex; gap: 14px; margin-top: 14px; flex-wrap: wrap; }
+  .winners .w { background: rgba(255,255,255,.06); padding: 8px 14px; border-radius: 5px; font-size: 18px; }
+  .winners .w b { color: var(--good); }
+
+  #lb { position: absolute; right: 24px; top: 24px; width: 470px; padding: 12px 16px; font-size: 16px; }
+  #lb h3 { font-size: 14px; color: var(--rust-hi); letter-spacing: .2em; margin-bottom: 6px; }
+  #lb .r { display: flex; justify-content: space-between; padding: 2px 0; } #lb .r b { color: var(--gold); }
+  .plat { font-size: 11px; padding: 1px 5px; border-radius: 3px; margin-right: 6px; font-weight: 800; vertical-align: 2px; }
+  .plat.twitch { background: #9146ff; color: #fff; } .plat.kick { background: #53fc18; color: #000; } .plat.youtube { background: #ff0000; color: #fff; }
+</style>
+</head>
+<body>
+  <div id="brand" class="panel">
+    <div id="logo" class="display">Kenshi <b>Bets</b></div>
+    <div id="runline"></div>
+    <div id="pill" class="display">...</div>
+    <div id="timer"></div>
+  </div>
+
+  <div id="board"></div>
+
+  <div id="squad" class="panel hidden">
+    <div class="top"><span class="day" id="day"></span><b id="sqname"></b><span id="cats"></span><span id="loc"></span></div>
+    <div id="members"></div>
+    <div id="activity"></div>
+    <div id="fate"></div>
+  </div>
+
+  <div id="vote" class="panel hidden"><h3 class="display">Chat vote: next goal</h3><div id="vrows"></div><div style="font-size:14px;color:var(--sand-dim);margin-top:6px">Type <b style="color:#7cc4ff">!vote &lt;choice&gt;</b> · <span id="vleft"></span></div></div>
+
+  <div id="lb" class="panel hidden"><h3 class="display">Richest bettors</h3><div id="lbrows"></div></div>
+
+  <div id="ticker" class="panel">
+    <div class="lab display">Kenshi Bets</div>
+    <div id="feed"></div>
+    <div id="howto"><b>!bet 1 over 100</b> &nbsp;·&nbsp; !points &nbsp;·&nbsp; !markets &nbsp;·&nbsp; free points, no real money</div>
+  </div>
+
+  <div id="next" class="card hidden">
+    <div class="kicker display" id="nkick">Next run</div>
+    <h1 class="display" id="nstart"></h1>
+    <div class="blurb" id="nblurb"></div>
+    <div class="row">
+      <div class="facts" id="nfacts"></div>
+      <div class="doct" id="ndoct"></div>
+    </div>
+    <div class="upnext" id="nqueue"></div>
+    <div class="cta">
+      <div class="how">Bet in chat: <b>!bet &lt;#&gt; &lt;choice&gt; &lt;points&gt;</b><br><span style="color:var(--sand-dim);font-size:17px">e.g. <b>!bet 1 over 200</b> · "all" and "50%" work · everyone starts with <span id="startpts">1000</span></span></div>
+      <div class="count" id="ncount"><small>Bets close in</small><span></span></div>
+    </div>
+  </div>
+
+  <div id="cool" class="card hidden">
+    <div class="kicker display">Resetting the wasteland</div>
+    <h1 class="display" style="font-size:60px">Run cancelled</h1>
+    <div class="blurb" id="ctext">Every bet was refunded. The next run is being set up.</div>
+    <div class="upnext" id="cnext"></div>
+  </div>
+
+  <div id="results" class="card hidden">
+    <div class="kicker display" id="rkick"></div>
+    <h1 class="display" id="rhead"></h1>
+    <div class="blurb" id="rtext"></div>
+    <div class="resgrid" id="rgrid"></div>
+    <div class="winners" id="rwin"></div>
+    <div class="upnext" id="rnext"></div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pts = n => { n = Math.floor(n || 0); return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(n); };
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const DOCT = ['aggression', 'caution', 'greed', 'curiosity', 'loyalty', 'improvisation'];
+let S = null, skew = 0;
+
+function render() {
+  if (!S) return;
+  const now = Date.now() + skew;
+  const left = S.phaseEndsAt ? S.phaseEndsAt - now : 0;
+  const ph = S.phase;
+  const run = S.run || {};
+  $('runline').innerHTML = run.runId ? `Run #${run.runId}<br><span class="start">${esc(run.start)}</span>` : 'Starting up';
+  const pill = $('pill');
+  const label = { betting: 'Bets open', starting: 'Bets locked', live: 'Live', results: 'Results', cooldown: 'Resetting', paused: 'Paused', idle: '...' }[ph] || ph;
+  pill.textContent = label; pill.className = 'display ' + ph;
+  $('timer').textContent = (ph === 'betting' || ph === 'results' || ph === 'cooldown') && left > 0 ? mmss(left) :
+                           ph === 'live' && S.game ? 'Day ' + S.game.day + ' · ' + String(S.game.hours % 24).padStart(2, '0') + 'h' : '';
+
+  // markets board
+  const ms = ph === 'results' || ph === 'cooldown' ? [] : (S.markets || []).filter(m => !(ph === 'betting' && m.flash));
+  $('board').innerHTML = ms.slice(0, 8).map(m => {
+    const tot = m.options.reduce((s, o) => s + o.points, 0) || 1;
+    const st = m.state === 'open' ? (m.flash && m.closesAt ? mmss(m.closesAt - now) + ' left' : 'open') :
+               m.state === 'locked' ? 'locked' : m.state === 'void' ? 'refunded' : 'settled';
+    return `<div class="mk panel ${m.flash ? 'flash' : ''} ${m.state}">
+      <div class="mh"><div class="mt"><i>#${m.id}</i>${esc(m.title)}</div><div class="ms">${m.bettors} bets · ${st}</div></div>
+      ${m.options.map(o => `<div class="opt ${m.result === o.key ? 'win' : ''}"><div class="bar" style="width:${Math.round(100 * o.points / tot)}%"></div>
+        <span class="ol">${esc(o.label)} <span style="color:var(--sand-dim);font-weight:400;font-size:12px">${esc(o.key)}</span></span><span class="oo">x${o.odds}</span><span class="op">${pts(o.points)}</span></div>`).join('')}
+    </div>`;
+  }).join('');
+
+  // squad strip
+  const g = S.game;
+  const showSquad = g && (ph === 'live' || ph === 'starting') && g.squad;
+  $('squad').classList.toggle('hidden', !showSquad);
+  if (showSquad) {
+    $('day').textContent = 'Day ' + g.day + ' · hour ' + g.hours;
+    $('sqname').textContent = run.squadName || '';
+    $('cats').textContent = pts(g.cats) + ' cats';
+    $('loc').textContent = g.location || '';
+    $('members').innerHTML = (g.squad.members || []).slice(0, 20).map(m => {
+      const cls = !m.alive ? 'dead' : m.down ? 'down' : m.enslaved ? 'slave' : '';
+      const s = !m.alive ? 'DEAD' : m.enslaved ? 'ENSLAVED' : m.down ? 'DOWN' : m.limbsMissing ? `${m.limbsMissing} LIMB${m.limbsMissing > 1 ? 'S' : ''} GONE` : 'OK';
+      return `<div class="mem ${cls}"><div class="n">${esc(m.name)}</div><div class="hp"><i style="width:${Math.round(100 * (m.alive ? (m.hp01 == null ? 1 : m.hp01) : 0))}%"></i></div><div class="s">${s}</div></div>`;
+    }).join('');
+    const c = g.combat && g.combat.active;
+    $('activity').innerHTML = c ? `<span class="combat">FIGHTING ${esc(g.combat.enemyFaction || '')}${g.combat.enemies ? ' (' + g.combat.enemies + ')' : ''}</span>` : esc(g.activity || '');
+    const f = g.fate;
+    $('fate').textContent = f ? [f.crew, f.mood && 'mood: ' + f.mood, f.rival && 'grudge: ' + f.rival].filter(Boolean).join(' · ') : '';
+  }
+  {
+    const V = S.vote, show = !!(V && ph === 'live');
+    $('vote').classList.toggle('hidden', !show);
+    if (show) {
+      const tot = Math.max(1, V.total);
+      $('vrows').innerHTML = V.options.map(o => `<div class="vr"><span>${esc(o.key.toUpperCase())}</span><div class="t"><i style="width:${Math.round(100 * o.votes / tot)}%"></i></div><span>${o.votes}</span></div>`).join('');
+      $('vleft').textContent = mmss(V.closesAt - now) + ' left';
+    }
+  }
+  // feed
+  $('feed').innerHTML = (S.feed || []).slice(0, 6).map(e => `<span class="e ${e.kind}">${esc(e.text)}</span>`).join('');
+
+  // next-run card
+  const showNext = ph === 'betting' || (ph === 'starting' && !(g && g.phase === 'live'));
+  $('next').classList.toggle('hidden', !showNext);
+  if (showNext) {
+    $('nkick').textContent = `Run #${run.runId} · next up`;
+    $('nstart').textContent = run.start || '';
+    $('nblurb').textContent = run.blurb || '';
+    $('nfacts').innerHTML = `Squad: <b>${esc(run.squadName)}</b> (${run.squadSize || 1})<br>Personality: <b>${esc(run.personality)}</b><br>Goal: <b>${esc(run.goal)}</b><br>` +
+      `Line: <b>alive after ${run.lines && run.lines.hours != null ? run.lines.hours.toFixed(1) : '?'} game hours?</b> · ${run.maxRealMinutes || '?'} min run`;
+    $('ndoct').innerHTML = DOCT.map(k => `<div class="d"><span>${k}</span><div class="t"><i style="width:${Math.round(100 * ((run.doctrine || {})[k] || 0))}%"></i></div></div>`).join('');
+    $('nqueue').innerHTML = (S.queue || []).length ? 'After that: ' + S.queue.map(q => `<b>${esc(q.start)}</b>`).join(' · ') : '';
+    $('ncount').querySelector('span').textContent = ph === 'betting' ? mmss(left) : 'LOCKED';
+    $('startpts').textContent = S.startingPoints || 1000;
+  }
+
+  // results card
+  const R = S.results;
+  const showRes = ph === 'results' && R;
+  $('results').classList.toggle('hidden', !showRes);
+  if (showRes) {
+    $('rkick').textContent = `Run #${R.runId} · ${R.start} · ${R.squadName}`;
+    const h = $('rhead');
+    h.textContent = R.reason === 'wipe' ? 'Wiped out' : R.reason === 'stalled' ? 'Broken' : 'Survived';
+    h.className = 'display ' + R.reason;
+    $('rtext').textContent = `${R.text || ''} · lasted ${R.hours} game hours`;
+    $('rgrid').innerHTML = (R.markets || []).map(m => `<div>#${m.id} ${esc(m.title)} <span>${esc((m.options.find(o => o.key === m.result) || {}).label || '')}</span> x${(m.options.find(o => o.key === m.result) || {}).odds || ''}</div>`).join('');
+    $('rwin').innerHTML = (R.winners || []).filter(w => w.net > 0).map(w => `<div class="w"><span class="plat ${w.platform}">${w.platform[0].toUpperCase()}</span>${esc(w.name)} <b>+${pts(w.net)}</b></div>`).join('') || '<div class="w">Nobody won anything. The house thanks you.</div>';
+    $('rnext').innerHTML = (S.queue || []).length ? `Next up: <b>${esc(S.queue[0].start)}</b> in ${mmss(left)}` : '';
+  }
+
+  // cooldown card
+  $('cool').classList.toggle('hidden', ph !== 'cooldown');
+  if (ph === 'cooldown') {
+    const last = (S.feed || []).find(e => /cancelled/.test(e.text));
+    $('ctext').textContent = last ? last.text : 'Every bet was refunded. The next run is being set up.';
+    $('cnext').innerHTML = (S.queue || []).length ? `Next up: <b>${esc(S.queue[0].start)}</b> in ${mmss(left)}` : '';
+  }
+
+  // leaderboard between runs
+  $('lb').classList.toggle('hidden', !(ph === 'results' || ph === 'cooldown') || !(S.top || []).length);
+  $('lbrows').innerHTML = (S.top || []).slice(0, 5).map((u, i) => `<div class="r"><span>${i + 1}. <span class="plat ${u.platform}">${u.platform[0].toUpperCase()}</span>${esc(u.name)}</span><b>${pts(u.points)}</b></div>`).join('');
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    S = await r.json();
+    skew = S.now - Date.now();
+  } catch (e) {}
+  render();
+}
+setInterval(poll, 1000);
+setInterval(render, 250);
+poll();
+</script>
+</body>
+</html>

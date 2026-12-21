@@ -1,0 +1,9 @@
+[
+ {"id":"wanderer","name":"Wanderer","blurb":"One drifter, a few cats and a rusty blade in the Hub.","squadSize":1,"tags":["solo"],"lines":{"days":5,"fights":2}},
+ {"id":"freedom_seekers","name":"The Freedom Seekers","blurb":"A band of ex-slaves on the run, hunted by the Holy Nation.","squadSize":4,"tags":["squad"],"lines":{"days":5,"fights":3}},
+ {"id":"the_nameless","name":"The Nameless","blurb":"A big squad of nobodies with nothing at all.","squadSize":5,"tags":["squad","poor"],"lines":{"days":4,"fights":3}},
+ {"id":"rock_bottom","name":"Rock Bottom","blurb":"One armless, cat-less wreck in a hostile land. Good luck.","squadSize":1,"tags":["solo","poor","hard","maimed"],"lines":{"days":2,"fights":1}},
+ {"id":"slave","name":"Slave","blurb":"Starts in chains at a slave camp. Can they break out?","squadSize":1,"tags":["solo","enslaved","hard"],"lines":{"days":3,"fights":1}},
+ {"id":"holy_nation_outlaw","name":"Holy Nation Outlaw","blurb":"A wanted heretic deep in Holy Nation land.","squadSize":1,"tags":["solo","wanted","hard"],"lines":{"days":3,"fights":2}},
+ {"id":"cannibal_hunters","name":"Cannibal Hunters","blurb":"Armed hunters in cannibal country, out for heads.","squadSize":3,"tags":["squad","armed"],"lines":{"days":6,"fights":4}}
+]
