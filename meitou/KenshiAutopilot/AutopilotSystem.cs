@@ -99,6 +99,7 @@ sealed partial class AutopilotSystem : ITickSystem
             _started = true;
             _log.Record("start", $"Autopilot engaged: {v.Members.Count(m => !m.Dead)} in the squad, {v.Money} cats");
             _fate = new Fate(world, v);
+            if (_stream.Active) _fate.Shape(_stream.SquadName, _stream.Aggression, _stream.Caution, _stream.Curiosity);
             _log.Record("fate", $"Fate deals: {_fate.Line}");
             _fate.Write(_c);
             if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_BASE_MATS") is not null)

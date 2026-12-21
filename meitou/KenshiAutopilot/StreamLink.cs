@@ -42,6 +42,51 @@ sealed class StreamLink
     readonly List<JsonObject> _events = new();
     readonly object _lock = new();
     public int FightId, Knockouts;
+    public string? SquadName;
+    public float? Aggression, Caution, Curiosity;
+    double _speed = 1;
+    string _startId = "", _startName = "";
+    string? _control;
+    readonly Queue<string> _agent = new();
+    bool _heldReady, _hideHud = true;
+    volatile bool _goSeen;
+    DateTime _lastProgress = DateTime.UtcNow, _nobodyUpSince = DateTime.MaxValue;
+    System.Numerics.Vector3 _lastCentre;
+
+    // The game's own control channel (--control-dir): one command file at a time.
+    void Agent(string cmd) { lock (_agent) _agent.Enqueue(cmd); }
+
+    // Every frame, paused or not: sends queued commands and watches for go.txt,
+    // since the world doesn't tick while it's paused waiting for the bets.
+    public void Frame()
+    {
+        if (_control is not null)
+            lock (_agent)
+                if (_agent.Count > 0 && !File.Exists(Path.Combine(_control, "cmd")))
+                    try
+                    {
+                        string tmp = Path.Combine(_control, "cmd.kb.tmp");
+                        File.WriteAllText(tmp, $"{DateTime.UtcNow.Ticks} {_agent.Peek()}");
+                        File.Move(tmp, Path.Combine(_control, "cmd"));
+                        _c.Log($"kenshibets: {_agent.Dequeue()}");
+                    }
+                    catch (IOException) { }
+        if (_goSeen || !_heldReady) return;
+        var now = DateTime.UtcNow;
+        if (now < _nextPoll) return;
+        _nextPoll = now.AddSeconds(1);
+        try
+        {
+            var go = Path.Combine(_dir, "go.txt");
+            if (File.Exists(go) && int.TryParse(File.ReadAllText(go).Trim(), out int id) && id == RunId)
+            {
+                _goSeen = true;
+                double[] speeds = [1, 2, 5];
+                Agent($"speed {speeds.OrderBy(s => Math.Abs(s - _speed)).ThenByDescending(s => s).First()}");
+            }
+        }
+        catch (IOException) { }
+    }
     readonly Dictionary<Meitou.Simulation.CharacterId, (bool Down, bool Dead)> _was = new();
 
     // Deaths go in the chronicle; knockouts are counted and sent to the stream.
@@ -74,6 +119,16 @@ sealed class StreamLink
             _startTargets = (string?)j["fightTargets"] ?? "";
             _maxRealMinutes = (int?)j["maxRealMinutes"] ?? 0;
             _maxGameDays = (int?)j["maxGameDays"] ?? 0;
+            SquadName = (string?)j["squadName"];
+            _hideHud = (bool?)j["stream"] ?? true;
+            _speed = (double?)j["gameSpeed"] ?? 1;
+            if (j["doctrine"] is JsonObject d)
+            { Aggression = (float?)d["aggression"]; Caution = (float?)d["caution"]; Curiosity = (float?)d["curiosity"]; }
+            if (j["start"] is JsonObject st) { _startId = (string?)st["id"] ?? ""; _startName = (string?)st["name"] ?? ""; }
+            var args = Environment.GetCommandLineArgs();
+            int ci = Array.IndexOf(args, "--control-dir");
+            if (ci >= 0 && ci + 1 < args.Length) _control = args[ci + 1].Trim('"');
+            if (_control is null) c.LogError("kenshibets: no --control-dir, so the game can't be paused while bets are open");
             Active = true;
             try { File.Delete(Path.Combine(_dir, "go.txt")); } catch (IOException) { }
             Apply(_startGoal, _startTargets, null);
@@ -132,6 +187,7 @@ sealed class StreamLink
             var e = new JsonObject { ["seq"] = ++_seq, ["day"] = day, ["kind"] = kind, ["text"] = text };
             if (kind is "FIGHT_WON" or "FIGHT_LOST" or "FIGHT_PICKED") e["fight"] = FightId;
             _events.Add(e);
+            _lastProgress = DateTime.UtcNow;
             if (_events.Count > 30) _events.RemoveAt(0);
         }
     }
@@ -145,18 +201,16 @@ sealed class StreamLink
         Shown.Stream = EndReason is not null ? $"run {RunId} over ({EndReason})"
                      : Live ? $"run {RunId} live" + (_vote.Length > 0 ? $", chat chose {_vote}" : "") + (FightId > 0 ? $", fight #{FightId}" : "")
                      : $"run {RunId} waiting for bets to lock";
-        if (!Live && now >= _nextPoll)
+        if (!_heldReady)
         {
-            _nextPoll = now.AddSeconds(1);
-            try
-            {
-                if (File.Exists(Path.Combine(_dir, "go.txt")) && int.TryParse(File.ReadAllText(Path.Combine(_dir, "go.txt")).Trim(), out int go) && go == RunId)
-                {
-                    Live = true; _liveAt = now; _hoursStart = world.GameHours;
-                    log.Record("stream_live", "Bets are locked. The run is live");
-                }
-            }
-            catch (IOException) { }
+            _heldReady = true;
+            Agent("pause");                                     // hold still until the bets lock
+            if (_hideHud) Agent("hud hide");                    // a clean picture for the stream
+        }
+        if (!Live && _goSeen)
+        {
+            Live = true; _liveAt = now; _hoursStart = world.GameHours; _lastProgress = now;
+            log.Record("stream_live", "Bets are locked. The run is live");
         }
         if (Live && EndReason is null && now >= _nextPoll)
         {
@@ -174,6 +228,7 @@ sealed class StreamLink
             if (v is not null && v.Members.Count > 0 && v.Members.All(m => m.Dead)) End("wipe", log);
             else if (_maxRealMinutes > 0 && now - _liveAt > TimeSpan.FromMinutes(_maxRealMinutes)) End("timeout", log);
             else if (_maxGameDays > 0 && hours >= _maxGameDays * 24) End("timeout", log);
+            else if (Stalled(v, now)) End("stalled", log);
         }
         if (now >= _nextWrite) { _nextWrite = now.AddSeconds(2); Write(world, v, fate, doing, location, goal); }
         return Live && EndReason is null;
@@ -199,9 +254,19 @@ sealed class StreamLink
         catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException) { }
     }
 
+    // Nobody able to act for 8 minutes, or 20 minutes with no events and no movement.
+    bool Stalled(SquadView? v, DateTime now)
+    {
+        bool anyoneUp = v is not null && v.Up.Any();
+        if (anyoneUp) _nobodyUpSince = DateTime.MaxValue; else if (_nobodyUpSince == DateTime.MaxValue) _nobodyUpSince = now;
+        if (v is not null && SquadView.Flat(v.Centre, _lastCentre) > 60) { _lastCentre = v.Centre; _lastProgress = now; }
+        return now - _nobodyUpSince > TimeSpan.FromMinutes(8) || now - _lastProgress > TimeSpan.FromMinutes(20);
+    }
+
     void End(string reason, Chronicle log)
     {
         EndReason = reason;
+        Agent("pause");
         log.Record("stream_end", reason switch { "wipe" => "The run is over: everyone is gone", "timeout" => "Time's up. The run is over", _ => "The run is over" });
     }
 
@@ -237,8 +302,8 @@ sealed class StreamLink
             ["combat"] = new JsonObject { ["active"] = v?.InCombat ?? false, ["id"] = FightId, ["enemyFaction"] = EnemyFaction, ["enemies"] = Enemies, ["us"] = v?.Standing ?? 0 },
             ["end"] = EndReason is null ? null : new JsonObject { ["reason"] = EndReason },
             ["fate"] = new JsonObject { ["seed"] = fate?.Seed ?? 0, ["crew"] = fate?.Crew ?? "", ["mood"] = fate?.Mood ?? "", ["rival"] = fate?.Rival ?? "", ["status"] = "" },
-            ["start"] = new JsonObject { ["id"] = "", ["name"] = "" },
-            ["squadName"] = fate?.Crew ?? "",
+            ["start"] = new JsonObject { ["id"] = _startId, ["name"] = _startName },
+            ["squadName"] = fate?.Crew ?? SquadName ?? "",
         };
         lock (_lock) j["events"] = new JsonArray(_events.Select(e => (JsonNode)e.DeepClone()).ToArray());
         try

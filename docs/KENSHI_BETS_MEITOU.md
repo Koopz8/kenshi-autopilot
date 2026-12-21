@@ -31,3 +31,29 @@ The run ends (`end.reason`) with `wipe` when everyone is dead, or `timeout`
 when `maxRealMinutes` or `maxGameDays` runs out. Meitou has no pause a mod can
 set, so the run waits for go.txt with the autopilot held instead of the game
 paused.
+
+`stalled` also ends a run: nobody able to act for 8 minutes, or 20 minutes with
+no events and no movement. The game is paused at the end of every run; the
+launcher kills it and starts the next one.
+
+## Launching runs
+
+    powershell -ExecutionPolicy Bypass -File tools\kb-meitou-launch.ps1 -RunFile <run.json> [-Test] [-ShowHud]
+    powershell -ExecutionPolicy Bypass -File tools\kb-meitou-kill.ps1 [-KeepState] [-KeepLock]
+
+Same contract as the plugin's kb-launch/kb-kill: the PID is the last line, exit 4
+if a game it didn't start is running (checked before the lock or any file is
+touched), 5 if someone else holds C:\Users\mason\dev\kenshi.lock. `-Test` takes
+the lock as "meitou-test" instead of "kenshi-bets stream (meitou)".
+
+The game starts as `MeitouClient --control-dir <kenshibets>\meitou-ctl --mods-cfg
+<kenshibets>\mods-meitou.cfg --new-game <gameStartId> --seed <seed> --ui meitou
+--size 1920x1080`, through WMI so it inherits none of the caller's handles.
+data\mods.cfg and kenshi.cfg are never changed; extra mods go in tools\kb-mods.txt.
+
+The mod pauses the game in "ready" through Meitou's control channel (so the note
+above about holding instead of pausing no longer applies) and hides the
+interface (run.json `"stream": false` keeps it). On go.txt it sets the run's
+speed. Meitou's speeds are 1, 2 and 5: gameSpeed snaps to the nearest (3 becomes
+2). run.json's seed, goal, fightTargets, squadName and doctrine (aggression,
+caution, curiosity) apply.

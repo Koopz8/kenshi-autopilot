@@ -27,9 +27,18 @@ sealed class Fate
 
     readonly Random _rng;
     public readonly ulong Seed;
-    public readonly string Crew;
+    public string Crew { get; private set; }
     public readonly string Temperament;
-    readonly float _aggro, _caution, _whim;
+    float _aggro, _caution, _whim;
+
+    // A stream run sets the crew's name and temperament (sliders 0..1, 0.5 is middling).
+    public void Shape(string? crew, float? aggression, float? caution, float? curiosity)
+    {
+        if (crew is { Length: > 0 }) Crew = crew;
+        if (aggression is { } a) _aggro = (a - 0.5f) * 1.6f;
+        if (caution is { } c) _caution = (c - 0.5f) * 0.5f;
+        if (curiosity is { } w) _whim = Math.Clamp(w, 0, 1);
+    }
     public string Mood { get; private set; } = "";
     public string? Rival { get; private set; }
     public int RivalFaction { get; private set; } = -1;

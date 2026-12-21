@@ -50,28 +50,48 @@ sealed class Director : ICameraModifier
             foreach (var f in v.Foes) s_where[f.Id] = f.Pos;
             s_members.Clear();
             s_members.AddRange(v.Members.Where(m => !m.Dead).Select(m => m.Id));
-            if (s_members.Count > 0) { s_squad = v.Centre; s_squad.Y = v.Members.Where(m => !m.Dead).Average(m => m.Pos.Y); s_has = true; }
+            if (s_members.Count > 0) { s_squad = Cluster(v.Members.Where(m => !m.Dead).Select(m => m.Pos).ToList()); s_has = true; }
         }
     }
 
     // Every frame, from the latest snapshot: the positions the sim reads only once a
     // second, so the camera keeps up with someone running.
-    public static void Frame(WorldSnapshot snapshot)
+    static volatile float s_speed = 1;
+
+    public static void Frame(WorldSnapshot snapshot, double speed)
     {
+        s_speed = (float)Math.Clamp(speed, 1, 10);   // at 5x the crew moves 5x as far each frame
         lock (s_lock)
         {
             if (s_where.Count == 0) return;
-            Vector3 sum = Vector3.Zero; int n = 0;
+            s_pts.Clear();
             foreach (var c in snapshot.Characters)
             {
                 if (!s_where.ContainsKey(c.Id)) continue;
                 s_where[c.Id] = c.Position;
-                if (s_members.Contains(c.Id)) { sum += c.Position; n++; }
+                if (s_members.Contains(c.Id)) s_pts.Add(c.Position);
             }
-            if (n > 0) s_squad = sum / n;
+            if (s_pts.Count > 0) s_squad = Cluster(s_pts);
         }
     }
     static readonly List<CharacterId> s_members = new();
+    static readonly List<Vector3> s_pts = new();
+
+    // The middle of the biggest group: a pack animal or a straggler far off
+    // would otherwise put the camera on empty ground between them.
+    static Vector3 Cluster(List<Vector3> pts)
+    {
+        const float R = 400;
+        Vector3 best = pts[0]; int bestN = 0;
+        foreach (var p in pts)
+        {
+            int n = pts.Count(q => Vector3.Distance(p, q) < R);
+            if (n > bestN) { bestN = n; best = p; }
+        }
+        Vector3 sum = Vector3.Zero; int k = 0;
+        foreach (var q in pts) if (Vector3.Distance(best, q) < R) { sum += q; k++; }
+        return sum / k;
+    }
 
     public static void Cue(Shot kind, Vector3 at, string why, CharacterId who = default, float seconds = 6, float distance = 0)
     {
@@ -117,7 +137,7 @@ sealed class Director : ICameraModifier
 
         var shot = cue ?? new Take(Shot.Travel, squad, default, 170, 0, 0, "");
         Showing = director ? shot.Why : "";
-        float glide = shot.Kind is Shot.Down or Shot.Hero ? 4f : shot.Kind is Shot.Travel ? 3.5f : 2f;
+        float glide = (shot.Kind is Shot.Down or Shot.Hero ? 4f : shot.Kind is Shot.Travel ? 3.5f : 2f) * s_speed;
         float k = 1f - MathF.Exp(-dt * glide);
         if (Vector3.Distance(_pos, shot.At) > 15000) _pos = shot.At; else _pos = Vector3.Lerp(_pos, shot.At, k);
         cam.Target = _pos + new Vector3(0, shot.Kind is Shot.Down or Shot.Hero ? 6 : 0, 0);   // chest height for close-ups
@@ -130,7 +150,7 @@ sealed class Director : ICameraModifier
             _yawOffset += _yawDrift * dt;
             // Lower and closer for the action; the travel shot keeps the player's angle.
             // Looking down a little: low angles put walls and hills between the eye and the subject.
-            float pitch = shot.Kind switch { Shot.Down => 0.5f, Shot.Hero => 0.5f, Shot.Fight or Shot.BigFight => 0.55f, Shot.Vista => 0.4f, _ => _rigPitch };
+            float pitch = shot.Kind switch { Shot.Down => 0.5f, Shot.Hero => 0.5f, Shot.Fight or Shot.BigFight => 0.55f, Shot.Vista => 0.4f, _ => MathF.Max(_rigPitch, 0.7f) };   // travel looks down enough that dunes don't hide the crew
             _pitch += (pitch - _pitch) * (1f - MathF.Exp(-dt * 1.2f));
             cam.Pitch = _pitch;
             cam.Yaw = _rigYaw + _yawOffset;
