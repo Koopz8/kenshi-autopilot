@@ -1,7 +1,7 @@
 # kb-overlay-shot.ps1 - what viewers see, without OBS: grabs the Kenshi window,
 # renders http://localhost:7777/overlay transparent in headless Edge/Chrome, and
 # lays one over the other into stream\shots\<Name>.png.
-param([Parameter(Mandatory)][string]$Name, [int]$WaitMs = 2500)
+param([Parameter(Mandatory)][string]$Name, [int]$WaitMs = 2500, [string]$ProcessName = 'kenshi_x64')
 $ErrorActionPreference = 'Stop'
 $shots = Join-Path (Split-Path -Parent $PSScriptRoot) 'shots'
 New-Item -ItemType Directory -Force $shots | Out-Null
@@ -9,7 +9,7 @@ $tmp = Join-Path $env:TEMP "kb-shot-$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $game = Join-Path $tmp 'game.png'; $ovl = Join-Path $tmp 'overlay.png'
 
-& (Join-Path $PSScriptRoot 'kb-shot.ps1') -Out $game | Out-Null
+& (Join-Path $PSScriptRoot 'kb-shot.ps1') -Out $game -ProcessName $ProcessName | Out-Null
 
 $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
              "$env:ProgramFiles\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

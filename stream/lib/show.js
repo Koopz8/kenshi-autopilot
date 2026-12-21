@@ -324,7 +324,15 @@ class Show {
     }
     if (this.phase === 'live') {
       if (!st || t - this.lastUpdateAt > this.cfg.staleSeconds * 1000) {
-        if (t - this.lastUpdateAt > this.cfg.staleSeconds * 1000) return this.crash('the game stopped responding');
+        if (t - this.lastUpdateAt > this.cfg.staleSeconds * 1000) {
+          // A client that pauses itself when its time is up (Meitou) can stop writing
+          // before its "ended" state lands: if the last state was at the time limit,
+          // it's a finished run, not a hang.
+          const last = this.gs, limit = (this.run.maxRealMinutes || 0) * 60;
+          if (last && last.runId === this.run.runId && limit && (last.realSeconds || 0) >= limit - 10)
+            return this.finish(Object.assign({}, last, { phase: 'ended', end: last.end || { reason: 'timeout', text: "Time's up. The run is over" } }));
+          return this.crash('the game stopped responding');
+        }
         return;
       }
       this.onEvents(st);
