@@ -43,7 +43,7 @@ static class Jobs
         ("Escape",       "Caged or chained: pick the locks after dark, then rebel or run", () => Escape, v => Escape = v),
         ("Training",     "Spend two hours at a town's training dummies, once a day", () => Training, v => Training = v),
         ("Travel",       "Walk to towns it hasn't seen lately",               () => Travel,   v => Travel = v),
-        ("Follow camera", "The camera glides after the squad and its fights (Ctrl+Shift+F)", () => Follow, v => Follow = v),
+        ("Director cam", "The camera cuts to the action, zooms for fights and goes letterbox for big moments (Ctrl+Shift+F)", () => Follow, v => Follow = v),
     ];
 }
 

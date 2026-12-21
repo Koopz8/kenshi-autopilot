@@ -43,6 +43,7 @@ sealed partial class AutopilotSystem
         _trainedAt[town] = world.GameHours; _trainTown = town;
         _trainUntil = world.GameHours + 2;
         _travelSince = tick + 30 * Second;
+        Director.Cue(Shot.Hero, up[0].Pos, $"Training in {town}", up[0].Id, 8);
         _log.Record("training", n == up.Count ? $"The squad trains at the dummies in {town}" : $"{n} of the squad train at the dummies in {town}");
         return true;
     }

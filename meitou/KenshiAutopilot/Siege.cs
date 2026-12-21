@@ -18,6 +18,7 @@ sealed partial class AutopilotSystem
     string? _siegeTown;
     Vector3 _siegePos;
     float _siegeRadius;
+    bool _siegeSeen;
     long _siegeSince, _siegeClear, _siegeAttack, _siegeNextLook;
     public static readonly List<string> Taken = new();
 
@@ -44,7 +45,7 @@ sealed partial class AutopilotSystem
                 .OrderBy(t => SquadView.Flat(t.Position, v.Centre)).FirstOrDefault();
             if (pick is null) return false;
             _siegeTown = pick.Name; _siegePos = pick.Position; _siegeRadius = Math.Max(600, pick.Radius);
-            _siegeSince = tick; _siegeClear = 0; _siegeAttack = 0;
+            _siegeSince = tick; _siegeClear = 0; _siegeAttack = 0; _siegeSeen = false;
             int owner = data.FactionOfSite(pick.Placed!.Index);
             _log.Record("siege", $"Marching on {pick.Name}, held by {data.FactionRecord(owner)?.Name ?? "enemies"}, {v.Standing} strong");
             _townName = pick.Name; _townPos = pick.Position; _bestDist = SquadView.Flat(v.Centre, _townPos); _travelSince = tick;
@@ -76,6 +77,7 @@ sealed partial class AutopilotSystem
             if ((tick / Second) % 20 == 0) Order(v, _siegePos, tick);
             return true;
         }
+        if (!_siegeSeen) { _siegeSeen = true; Director.Cue(Shot.Vista, _siegePos, $"{_siegeTown} comes into view", seconds: 8); }
         var enemies = v.Foes.Where(f => !f.Down && !f.Animal && SquadView.Flat(f.Pos, _siegePos) < _siegeRadius + 400).ToList();
         if (enemies.Count == 0)
         {
@@ -84,6 +86,7 @@ sealed partial class AutopilotSystem
             {
                 Taken.Add(_siegeTown!);
                 _log.Record("town_taken", $"Took {_siegeTown}! Nobody there is left standing against us");
+                Director.Cue(Shot.Vista, _siegePos, $"{_siegeTown} is ours", seconds: 10);
                 EndSiege(tick); return false;
             }
             // Sweep the town for anyone hiding.

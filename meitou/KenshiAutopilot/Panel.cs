@@ -23,7 +23,8 @@ static class Panel
         // is not used: its callback isn't told where the player moved it.)
         c.MeitouUi.AddUtilityPill("autopilot", 50, (ctx, ui, r) =>
         {
-            if (!_opened) { _opened = true; c.Interface.OpenWindow(WindowId); }
+            // Opened by the pill, not on its own: it sits in the middle of the screen, over the action.
+            if (!_opened) { _opened = true; if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_PANEL") is { } tp) { if (tp == "0") c.Interface.CloseWindow(WindowId); else c.Interface.OpenWindow(WindowId); } }
             bool on = AutopilotMod.Engaged;
             if (ui.Button("pill", r, on ? "Autopilot ON" : "Autopilot", selected: on, tooltip: "Open the autopilot window (Ctrl+Shift+P turns it on and off)"))
             {
@@ -58,6 +59,7 @@ static class Panel
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Doing", Fit(doing, 52)); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Squad", Fit(squad, 52)); y += 26;
         ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Heading for", heading.Length > 0 ? heading : "-"); y += 26;
+        if (Jobs.Follow && Director.Showing.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Camera on", Fit(Director.Showing, 48)); y += 26; }
         if (Shown.Goal.Length > 0) { ui.KeyValue(new UiRect(r.X, y, r.Width, 22), "Goal", Shown.Goal); y += 26; }
         if (Shown.Fate.Length > 0) { ui.Text(Fit(Shown.Fate, 66), r.X, y, 11, Dim); y += 18; }
         y += 4;

@@ -38,6 +38,30 @@ sealed partial class AutopilotSystem : ITickSystem
     long _cageUntil;
     bool _cageTown;
     Fate? _fate;
+    readonly HashSet<CharacterId> _downShown = new();
+
+    // Cues for the director camera from what the squad is in the middle of.
+    void Direct(SquadView v)
+    {
+        Director.Positions(v);
+        if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_SHOT") == "down" && v.Members.FirstOrDefault() is { } t)
+            Director.Cue(Shot.Down, t.Pos, $"{t.Name} goes down (test)", t.Id, 2);
+        foreach (var m in v.Members.Where(m => !m.Dead))
+        {
+            if (m.Down && !m.PlayingDead) { if (_downShown.Add(m.Id)) Director.Cue(Shot.Down, m.Pos, $"{m.Name} goes down", m.Id, 4); }
+            else _downShown.Remove(m.Id);
+        }
+        var fighting = v.Foes.Where(f => !f.Down && f.InCombat).ToList();
+        if (v.InCombat && fighting.Count > 0)
+        {
+            var all = v.Up.Select(m => m.Pos).Concat(fighting.Select(f => f.Pos)).ToList();
+            var mid = all.Aggregate(Vector3.Zero, (s, p) => s + p) / all.Count;
+            float spread = all.Max(p => SquadView.Flat(p, mid));
+            bool big = all.Count >= 6;
+            Director.Cue(big ? Shot.BigFight : Shot.Fight, mid, big ? $"A brawl, {v.Standing} against {fighting.Count}" : "A fight",
+                         seconds: 3, distance: Math.Clamp(spread * 1.6f + 50, 90, 450));
+        }
+    }
     int Goal;
     string? _lastTown;                     // just arrived in a town: try its cages
     static int BodyBounty(World world, SquadView v) =>
@@ -83,12 +107,7 @@ sealed partial class AutopilotSystem : ITickSystem
         if (goal != Goal) { Goal = goal; _log.Record("goal", $"New goal: {Jobs.Goals[goal].Name}"); }
         Shown.Goal = Jobs.Goals[goal].Name + (Jobs.Goal == 0 ? " (Fate's choice)" : "");
         Shown.Fate = _fate?.Line ?? "";
-        if (v.Members.Any(m => !m.Dead))
-        {
-            var at = v.InCombat && v.Foes.Any(f => !f.Down) ? (v.Centre + v.FoeCentre(true)) / 2 : v.Centre;
-            at.Y = v.Members.Where(m => !m.Dead).Average(m => m.Pos.Y);
-            FollowCamera.Star(at);
-        }
+        Direct(v);
         Shown.Set(_doing, $"{v.Standing} of {v.Members.Count(m => !m.Dead)} standing, {v.Money} cats"
                          + (v.Foes.Count(f => !f.Down) is int n && n > 0 ? $", {n} hostile nearby" : ""), _townName ?? "");
         if (Jobs.PlayDead && PlayDead(v, world.Tick)) { _doing = "Playing dead, waiting for a chance to run"; return; }
@@ -174,6 +193,7 @@ sealed partial class AutopilotSystem : ITickSystem
         _looted.Add(body.Id);
         _c.Enqueue(new Meitou.Simulation.Carrying.LootOrder([looter.Id], body.Id) { Tick = tick + 1 });
         _log.Record("loot", $"{looter.Name} goes through {body.Name}'s pockets");
+        Director.Cue(Shot.Hero, looter.Pos, $"{looter.Name} loots {body.Name}", looter.Id, 7);
         _lootUntil = tick + 30 * 12;
         if (_looted.Count > 500) _looted.Clear();
         return true;

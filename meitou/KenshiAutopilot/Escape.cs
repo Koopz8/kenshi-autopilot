@@ -71,7 +71,9 @@ sealed partial class AutopilotSystem
     void Give(CharacterId who, Meitou.Simulation.SimCommand order) { _lockOrdered[who] = order.Tick; _c.Enqueue(order); }
     void Note(Member m, string what)
     {
-        if (_notedPick.Add((m.Id, what))) _log.Record("pick_lock", $"{m.Name} starts picking the lock on {(what == "cage" ? "the cage" : "the shackles")}");
+        if (!_notedPick.Add((m.Id, what))) return;
+        Director.Cue(Shot.Hero, m.Pos, $"{m.Name} picks a lock", m.Id, 10);
+        _log.Record("pick_lock", $"{m.Name} starts picking the lock on {(what == "cage" ? "the cage" : "the shackles")}");
     }
     readonly HashSet<(CharacterId, string)> _notedPick = new();
 
@@ -96,6 +98,7 @@ sealed partial class AutopilotSystem
         {
             var target = v.Foes.Where(f => !f.Down).OrderBy(f => SquadView.Flat(f.Pos, v.Centre)).FirstOrDefault();
             _log.Record("rebellion", $"Free! {v.Standing} of us against {guards} guards. Rebellion!");
+            Director.Cue(Shot.BigFight, v.Centre, "Rebellion!", seconds: 8, distance: 200);
             if (target is not null) _c.Enqueue(new AttackOrder(v.Up.Select(m => m.Id).ToList(), target.Id) { Tick = tick + 1 });
             return;
         }

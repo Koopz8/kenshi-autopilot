@@ -32,15 +32,15 @@ public sealed class AutopilotMod : IMod
     {
         var chronicle = new Chronicle(c);
         c.AddSystem("autopilot", b => s_current = new AutopilotSystem(c, chronicle, b.Find<PopulationSystem>()), SystemAnchor.End);
-        c.AddFrame(f => { if (Engaged) s_current?.Frame(f); });
+        c.AddFrame(f => { if (Engaged) { s_current?.Frame(f); if (Jobs.Follow) Director.Frame(f.Snapshot); } });
         if (Environment.GetEnvironmentVariable("AUTOPILOT_TEST_CAMERA") is not null)
         {
             double clock = 0, next = 5;
-            c.AddFrame(f => { clock += f.Seconds; if (clock >= next) { next += 10; c.Log($"camera: {f.CameraTarget.X:0},{f.CameraTarget.Z:0}"); } });
+            c.AddFrame(f => { clock += f.Seconds; if (clock >= next) { next += 10; c.Log($"camera: {Director.Debug}"); } });
         }
         Panel.Register(c, chronicle);
-        c.AddCameraModifier(new FollowCamera());
-        c.AddKeyAction("follow", "Autopilot: follow camera on / off", _ => Jobs.Follow = !Jobs.Follow, Binding.Of(Key.F).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
+        c.AddCameraModifier(new Director(c));
+        c.AddKeyAction("follow", "Autopilot: director camera on / off", _ => Jobs.Follow = !Jobs.Follow, Binding.Of(Key.F).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
         c.AddKeyAction("toggle", "Autopilot: engage / disengage", _ => Toggle(chronicle), Binding.Of(Key.P).With(KeyModifiers.Ctrl | KeyModifiers.Shift));
         c.Log("loaded; Ctrl+Shift+P engages and disengages");
     }
