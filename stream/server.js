@@ -32,6 +32,7 @@ if (SIM) {
 }
 const dataDir = path.join(ROOT, SIM ? 'data-sim' : 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+cfg.dataDir = dataDir;   // sim runs keep their files apart from the real show's
 
 const logFile = path.join(dataDir, 'server.log');
 function log(s) {

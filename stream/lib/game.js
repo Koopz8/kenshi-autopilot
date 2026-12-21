@@ -34,7 +34,7 @@ class Game {
   launch(run) {
     this.ensureDir();
     this.clearState();
-    const runFile = path.join(this.root, 'data', 'next-run.json');
+    const runFile = path.join(this.cfg.dataDir || path.join(this.root, 'data'), 'next-run.json');
     writeJson(runFile, run);
     writeJson(path.join(this.dir, 'run.json'), run);
     if (this.cfg.sim) return this.launchSim(run);

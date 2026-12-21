@@ -129,7 +129,7 @@ class Show {
       deaths: (st.stats || {}).deaths || 0, results,
     };
     this.history.record(rec);
-    appendLine(path.join(this.root, 'data', 'runs.jsonl'), Object.assign({ events: (st.events || []).slice(-50) }, rec));
+    appendLine(path.join(this.cfg.dataDir || path.join(this.root, 'data'), 'runs.jsonl'), Object.assign({ events: (st.events || []).slice(-50) }, rec));
     this.results = {
       runId: this.run.runId, start: this.run.start.name, squadName: this.run.squadName, days, hours, reason,
       text: rec.endText, markets: this.book.markets.filter(m => m.state === 'settled' && !m.flash).map(m => m.view()),

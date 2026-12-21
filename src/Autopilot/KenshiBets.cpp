@@ -200,6 +200,7 @@ namespace
     bool g_fightOpen = false; int g_fightFell = 0, g_fightSize = 0, g_fightEnemies = 0;
     std::string g_fightVs;
     long g_voteSeen = -1;
+    int g_fightsWon = 0, g_fightsLost = 0;   // our own calls, not Chronicle's
     DWORD g_liveAt = 0, g_lastTickAt = 0, g_lastWrite = 0, g_lastProgress = 0, g_noneAbleSince = 0;
     DWORD g_lastLocation = 0;
     Ogre::Vector3 g_lastCentre; bool g_haveCentre = false;
@@ -305,7 +306,7 @@ namespace
         using namespace Chronicle;
         sprintf_s(b, sizeof(b), "\"stats\":{\"fightsWon\":%d,\"fightsLost\":%d,\"deaths\":%d,\"recruits\":%d,\"captures\":%d,\"bounties\":%d,"
                   "\"slavesSold\":%d,\"townsTaken\":%d,\"enslavedCount\":%d,\"escapes\":%d,\"limbsLost\":%d,\"knockouts\":%d},",
-                  Count(FIGHT_WON), Count(FIGHT_LOST), g_deaths, Count(RECRUIT), Count(CAPTURE), Count(BOUNTY),
+                  g_fightsWon, g_fightsLost, g_deaths, Count(RECRUIT), Count(CAPTURE), Count(BOUNTY),
                   Count(SLAVE_SOLD), Count(TOWN_TAKEN), Count(ENSLAVED), Count(ESCAPED), g_limbsLost, g_knockouts);
         j += b;
         j += "\"location\":\"" + Esc(g_location) + "\",\"activity\":\"" + Esc(g_activity) + "\",\"goal\":\"" + Esc(g_goal) + "\",";
@@ -450,6 +451,7 @@ namespace
             const bool lost = able == 0 || g_fightFell * 2 > g_fightSize;
             std::string t = std::string(lost ? "Lost the fight vs " : "Won the fight vs ") + g_fightVs;
             if (g_fightFell) t += " (" + Num(g_fightFell) + " of ours went down)";
+            if (lost) ++g_fightsLost; else ++g_fightsWon;
             Emit(lost ? "FIGHT_LOST" : "FIGHT_WON", t, g_combatId);
         }
 
