@@ -113,7 +113,9 @@ class Show {
         else this.book.void(m, 'run ended');
         continue;
       }
-      settled.push(this.book.settle(m, m.def.end(st, this.ctx)));
+      const r = m.def.end(st, this.ctx);
+      if (r == null) { this.book.void(m, 'no answer: the run broke'); continue; }
+      settled.push(this.book.settle(m, r));
     }
     for (const s of settled) if (s) this.announceSettle(s);
     const days = Math.round(daysElapsed(st, this.ctx) * 10) / 10;

@@ -38,7 +38,10 @@ const CATALOGUE = {
     end:  (st, ctx) => {
       // A run that times out with someone alive outlasted any line it reached;
       // a wipe or a broken squad only counts the hours it actually lived.
-      return hoursElapsed(st, ctx) > ctx.lines.hours ? 'over' : 'under';
+      if (hoursElapsed(st, ctx) > ctx.lines.hours) return 'over';
+      // A stalled ("broken") run didn't die short of the line: no answer, refund.
+      if (st.end && st.end.reason === 'stalled') return null;
+      return 'under';
     },
   },
   ending: {
