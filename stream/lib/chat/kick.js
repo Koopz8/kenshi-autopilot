@@ -1,12 +1,15 @@
 'use strict';
-// Kick chat. Reading uses Kick's public Pusher websocket (no login needed), and
+// Kick chat. Reading uses Kick's public realtime websocket (no login needed; it
+// moved from Pusher to Centrifugo in late 2026: an anonymous token from
+// web.kick.com, then subscribe to chatrooms.<id>.v2), and
 // needs the channel's chatroom id: set kick.chatroomId, or set kick.channel and
 // we try https://kick.com/api/v2/channels/<channel> (often blocked by
 // Cloudflare, so the id in config is the reliable way; it is the number after
 // "chatroom":{"id": on that page in a browser).
 // Replying needs an app token from https://kick.com/settings/developer with the
 // chat:write scope: set kick.accessToken and kick.broadcasterUserId.
-const PUSHER = 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false';
+const API = 'https://web.kick.com/api/v1/realtime';
+const HDRS = { 'User-Agent': 'Mozilla/5.0', 'Content-Type': 'application/json', Accept: 'application/json' };
 
 class Kick {
   constructor(cfg, onMessage, log) {
@@ -30,35 +33,55 @@ class Kick {
     this.connect();
     setInterval(() => this.flush(), 1500);
   }
-  connect() {
-    const ws = new WebSocket(PUSHER);
+  async connect() {
+    let url, token;
+    try {
+      const client = { id: 'kb-' + Math.random().toString(36).slice(2), type: 'web' };
+      const c = await (await fetch(`${API}/channels/${this.cfg.chatroomId}/chat/connection`, { method: 'POST', headers: HDRS,
+        body: JSON.stringify({ client, capabilities: { accepted_providers: [{ provider: 'centrifugo' }] } }) })).json();
+      const conn = ((c.data || {}).connections || []).find(x => x.provider === 'centrifugo');
+      url = conn && conn.credentials && conn.credentials.url;
+      const a = await (await fetch(`${API}/auth/connection`, { method: 'POST', headers: HDRS, body: JSON.stringify({ client_id: client.id }) })).json();
+      token = a && a.data && a.data.token;
+    } catch (e) { this.log('kick: lookup failed ' + e.message); }
+    if (!url || !token) { this.retryLater(); return; }
+    const ws = new WebSocket(url);
     this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, connect: { token, name: 'js' } }));
     ws.onmessage = e => {
-      let msg; try { msg = JSON.parse(e.data); } catch (x) { return; }
-      if (msg.event === 'pusher:connection_established') {
-        ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: `chatrooms.${this.cfg.chatroomId}.v2` } }));
-      } else if (msg.event === 'pusher_internal:subscription_succeeded') {
-        this.connected = true; this.backoff = 2000;
-        this.log(`kick: reading chatroom ${this.cfg.chatroomId}${this.canSend ? '' : ' (read-only)'}`);
-      } else if (msg.event === 'pusher:ping') {
-        ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
-      } else if (msg.event === 'App\\Events\\ChatMessageEvent') {
-        let d; try { d = typeof msg.data === 'string' ? JSON.parse(msg.data) : msg.data; } catch (x) { return; }
-        const sender = d.sender || {};
-        const badges = ((sender.identity || {}).badges || []).map(b => b.type).join(',');
-        this.onMessage({ platform: 'kick', name: sender.username || sender.slug || '?', text: String(d.content || ''),
-                         mod: /broadcaster|moderator/.test(badges) });
+      for (const line of String(e.data).split('\n')) {
+        if (!line) continue;
+        let m; try { m = JSON.parse(line); } catch (x) { continue; }
+        if (!Object.keys(m).length) { ws.send('{}'); continue; }          // ping
+        if (m.id === 1 && m.connect) {
+          ws.send(JSON.stringify({ id: 2, subscribe: { channel: `chatrooms.${this.cfg.chatroomId}.v2` } }));
+          // The token expires: reconnect with a fresh one a minute early.
+          if (m.connect.expires && m.connect.ttl) setTimeout(() => { if (this.ws === ws) ws.close(); }, Math.max(60, m.connect.ttl - 60) * 1000);
+        } else if (m.id === 2) {
+          if (m.error) { this.log('kick: subscribe failed ' + JSON.stringify(m.error)); continue; }
+          this.connected = true; this.backoff = 2000;
+          this.log(`kick: reading chatroom ${this.cfg.chatroomId}${this.canSend ? '' : ' (read-only)'}`);
+        } else if (m.push && m.push.pub && m.push.pub.data) {
+          const env = m.push.pub.data;
+          if (env.event !== 'App\\Events\\ChatMessageEvent') continue;
+          let d; try { d = typeof env.data === 'string' ? JSON.parse(env.data) : env.data; } catch (x) { continue; }
+          const sender = d.sender || {};
+          const badges = ((sender.identity || {}).badges || []).map(b => b.type).join(',');
+          this.onMessage({ platform: 'kick', name: sender.username || sender.slug || '?', text: String(d.content || ''),
+                           mod: /broadcaster|moderator/.test(badges) });
+        }
       }
     };
-    const retry = () => {
-      if (this.ws !== ws) return;
-      this.connected = false; this.ws = null;
-      this.log(`kick: disconnected, retrying in ${this.backoff / 1000}s`);
-      setTimeout(() => this.connect(), this.backoff);
-      this.backoff = Math.min(60000, this.backoff * 2);
-    };
-    ws.onclose = retry;
+    ws.onclose = () => { if (this.ws !== ws) return; this.ws = null; this.retryLater(); };
     ws.onerror = () => {};
+  }
+  retryLater() {
+    const was = this.connected;
+    this.connected = false;
+    // A planned token refresh reconnects at once; failures back off.
+    const wait = was ? 1000 : this.backoff;
+    if (!was) { this.log(`kick: disconnected, retrying in ${wait / 1000}s`); this.backoff = Math.min(60000, this.backoff * 2); }
+    setTimeout(() => this.connect(), wait);
   }
   say(text) { if (this.canSend) this.queue.push(text.slice(0, 480)); if (this.queue.length > 20) this.queue.splice(0, this.queue.length - 20); }
   async flush() {

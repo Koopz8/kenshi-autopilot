@@ -89,6 +89,7 @@ namespace
     CRITICAL_SECTION g_cs;
 
     void Go(Stage s) { g_stage = s; g_stageAt = GetTickCount(); }
+
     DWORD InStage() { return GetTickCount() - g_stageAt; }
     void Log(const std::string& s) { DebugLog("KB " + s); }
     std::string Num(long v) { char b[32]; sprintf_s(b, sizeof(b), "%ld", v); return b; }
@@ -181,7 +182,7 @@ namespace
         bool present;
         Member() : alive(true), down(false), enslaved(false), limbs(0), hp01(1.0f), present(true) {}
     };
-    struct Event { long seq; int day; std::string kind, text; };
+    struct Event { long seq; int day; int fight; std::string kind, text; };
 
     std::map<Character*, Member> g_members;     // everyone who was ever in the squad this run
     std::vector<Character*>      g_order;       // join order, for a stable members list
@@ -194,6 +195,11 @@ namespace
     std::string g_location = "Wilderness", g_activity = "Getting ready", g_goal;
     bool g_combat = false; int g_combatId = 0; std::string g_enemyFaction; int g_enemies = 0;
     DWORD g_combatEndedAt = 0;
+    // The fight being judged: opened on FIGHT_START, settled 20 s after the
+    // shooting stops (the game's own win/lose call fired while we were losing).
+    bool g_fightOpen = false; int g_fightFell = 0, g_fightSize = 0, g_fightEnemies = 0;
+    std::string g_fightVs;
+    long g_voteSeen = -1;
     DWORD g_liveAt = 0, g_lastTickAt = 0, g_lastWrite = 0, g_lastProgress = 0, g_noneAbleSince = 0;
     DWORD g_lastLocation = 0;
     Ogre::Vector3 g_lastCentre; bool g_haveCentre = false;
@@ -201,10 +207,38 @@ namespace
 
     int GameDay() { return g_hoursStart < 0 ? 1 : (int)((g_hours - g_hoursStart) / 24.0) + 1; }
 
-    void Emit(const char* kind, const std::string& text)
+    // Stream mode keeps Kenshi out of the way on the desktop (12/20: a 1920x1080
+    // borderless Kenshi covered Mason's only screen). The window goes to the
+    // back without taking focus; OBS game capture still sees it there.
+    BOOL CALLBACK FindGameWindow(HWND h, LPARAM out)
+    {
+        DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(h)) return TRUE;
+        char cls[64] = { 0 }; GetClassNameA(h, cls, sizeof(cls));
+        if (strstr(cls, "Ogre")) { *(HWND*)out = h; return FALSE; }
+        return TRUE;
+    }
+    void SendGameWindowBack(const char* why)
+    {
+        HWND h = NULL;
+        EnumWindows(FindGameWindow, (LPARAM)&h);
+        if (!h) return;
+        const LONG_PTR ex = GetWindowLongPtrA(h, GWL_EXSTYLE);
+        if (ex & WS_EX_TOPMOST) SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (GetForegroundWindow() == h)
+        {
+            HWND shell = GetShellWindow();
+            if (shell) SetForegroundWindow(shell);
+        }
+        Log(std::string("game window sent to the back (") + why + ")");
+    }
+
+    void Emit(const char* kind, const std::string& text, int fight = 0)
     {
         EnterCriticalSection(&g_cs);
-        Event e; e.seq = ++g_seq; e.day = GameDay(); e.kind = kind; e.text = text;
+        Event e; e.seq = ++g_seq; e.day = GameDay(); e.fight = fight; e.kind = kind; e.text = text;
+        if (g_fightOpen && (!strcmp(kind, "DEATH") || !strcmp(kind, "KNOCKOUT"))) ++g_fightFell;
         g_events.push_back(e);
         while (g_events.size() > 50) g_events.pop_front();
         g_lastProgress = GetTickCount();
@@ -283,7 +317,9 @@ namespace
         {
             const Event& e = g_events[i];
             sprintf_s(b, sizeof(b), "%s{\"seq\":%ld,\"day\":%d,\"kind\":\"%s\",\"text\":\"", i ? "," : "", e.seq, e.day, e.kind.c_str());
-            j += b + Esc(e.text) + "\"}";
+            j += b + Esc(e.text) + "\"";
+            if (e.fight > 0) { sprintf_s(b, sizeof(b), ",\"fight\":%d", e.fight); j += b; }
+            j += "}";
         }
         j += "],\"end\":" + g_endJson;
         j += ",\"fate\":{\"seed\":" + UNum(Fate::Seed()) + ",\"crew\":\"" + Esc(Fate::Crew()) + "\",\"mood\":\"" + Esc(Fate::Mood())
@@ -371,8 +407,6 @@ namespace
         if (size > g_maxSize) g_maxSize = size;
         LeaveCriticalSection(&g_cs);
 
-        for (size_t i = 0; i < events[0].size(); ++i) Emit(events[0][i].c_str(), events[1][i]);
-
         if (cn) centre /= (float)cn;
         // Combat: who are we fighting?
         if (combat && cn)
@@ -389,13 +423,35 @@ namespace
             std::string best; int bn = 0;
             for (std::map<std::string, int>::iterator f = fac.begin(); f != fac.end(); ++f)
                 if (f->second > bn) { bn = f->second; best = f->first; }
+            const bool fresh = !g_combat && !g_fightOpen;
             if (!g_combat && now - g_combatEndedAt > 20000) ++g_combatId;
             if (!g_combat) { g_enemyFaction = best; }
             if (!best.empty()) g_enemyFaction = best;
             g_enemies = enemies;
             g_combat = true;
+            if (fresh && g_phase == P_LIVE)
+            {
+                g_fightOpen = true; g_fightFell = 0; g_fightSize = able; g_fightEnemies = enemies;
+                g_fightVs = best.empty() ? std::string("unknown attackers") : best;
+                char t[160]; sprintf_s(t, sizeof(t), "Fight #%d: %d vs %d %s", g_combatId, able, enemies, g_fightVs.c_str());
+                Emit("FIGHT_START", t, g_combatId);
+            }
+            if (g_fightOpen && enemies > g_fightEnemies) g_fightEnemies = enemies;
         }
         else if (g_combat) { g_combat = false; g_enemies = 0; g_combatEndedAt = now; }
+
+        for (size_t i = 0; i < events[0].size(); ++i) Emit(events[0][i].c_str(), events[1][i]);
+
+        // Settle the fight once it has been quiet for 20 s. Lost: nobody is left
+        // standing, or more than half of those who started it went down.
+        if (g_fightOpen && !g_combat && now - g_combatEndedAt > 20000)
+        {
+            g_fightOpen = false;
+            const bool lost = able == 0 || g_fightFell * 2 > g_fightSize;
+            std::string t = std::string(lost ? "Lost the fight vs " : "Won the fight vs ") + g_fightVs;
+            if (g_fightFell) t += " (" + Num(g_fightFell) + " of ours went down)";
+            Emit(lost ? "FIGHT_LOST" : "FIGHT_WON", t, g_combatId);
+        }
 
         if (cn && (now - g_lastLocation > 10000 || g_lastLocation == 0))
         {
@@ -582,6 +638,34 @@ namespace
         return Goals::GET_STRONG;
     }
 
+    // Chat votes: <Kenshi>\kenshibets\vote.json {"voteId":n,"goal":"...","by":"Chat"},
+    // applied once per voteId while live.
+    void PollVote(bool live)
+    {
+        std::string j;
+        if (!ReadFile(g_dir + "\\vote.json", j)) return;
+        double id = -1; Number(j, "voteId", id);
+        if ((long)id == g_voteSeen) return;
+        g_voteSeen = (long)id;
+        if (!live) return;        // one left from before this run went live
+        std::string goal, by; Str(j, "goal", goal); Str(j, "by", by);
+        if (by.empty()) by = "Chat";
+        Goals::Goal g;
+        std::string said = goal;
+        if (goal == "FATE")
+        {
+            const Goals::Goal pick[4] = { Goals::GET_STRONG, Goals::GET_RICH, Goals::CONQUER, Goals::EXPLORE };
+            g = pick[rand() % 4];
+            said = std::string("FATE -> ") + (Goals::Name(g) + 6);
+        }
+        else if (goal == "BUILD_AN_ARMY") g = Goals::GET_STRONG;   // no recruiting goal in this autopilot
+        else g = GoalOf(goal);
+        Goals::Apply(g);
+        g_spec.goal = goal;
+        Emit("VOTE", by + " chose: " + said);
+        Log("vote " + Num((int)id) + ": " + goal + " -> " + (Goals::Name(g) + 6));
+    }
+
     // Speed: setGameSpeed alone left the HUD at 1x (2026-12-19), so set it,
     // check the multiplier, and fall back to setting the multiplier itself.
     void SetSpeed(bool log)
@@ -629,7 +713,7 @@ void OnChronicle(int kind, const std::string& text)
     const char* k = "OTHER";
     switch (kind)
     {
-    case FIGHT_WON: k = "FIGHT_WON"; break;   case FIGHT_LOST: k = "FIGHT_LOST"; break;
+    case FIGHT_WON: case FIGHT_LOST: return;  // judged from the squad itself (Snapshot)
     case DEATH: return;                       // counted from the squad itself
     case RECRUIT: k = "RECRUIT"; break;       case CAPTURE: k = "CAPTURE"; break;
     case BOUNTY: k = "BOUNTY"; break;         case SLAVE_SOLD: k = "SLAVE_SOLD"; break;
@@ -719,6 +803,15 @@ void Frame()
 {
     if (!g_active) return;
     const DWORD now = GetTickCount();
+    // Back off the screen when the window first shows, and again on each stage
+    // change (loading a world grabs focus) until the run goes live.
+    {
+        static Stage backedAt = (Stage)-1;
+        static DWORD firstSeen = 0;
+        if (!firstSeen) firstSeen = now;
+        if (g_stage != backedAt && now - firstSeen > 1500 && g_stage <= S_LIVE)
+        { backedAt = g_stage; SendGameWindowBack("stage change"); }
+    }
     switch (g_stage)
     {
     case S_TITLE:
@@ -829,6 +922,7 @@ void Frame()
             SetSpeed(true);
             Emit("OTHER", (g_spec.squadName.empty() ? std::string("The squad") : g_spec.squadName) + " set out: " + g_spec.startName);
             Log("go! run " + Num(g_spec.runId) + " is live");
+            PollVote(false);   // remember any vote.json from before
             g_lastWrite = 0;
             Go(S_LIVE);
         }
@@ -841,6 +935,7 @@ void Frame()
         if (now - lastWatch > 1000 && ou)
         {
             lastWatch = now;
+            PollVote(true);
             static DWORD lastPopup = 0;
             if (now - lastPopup > 3000) { lastPopup = now; DismissPopups("live"); }
             // Anything that paused the game (a popup, a hotkey) is undone.

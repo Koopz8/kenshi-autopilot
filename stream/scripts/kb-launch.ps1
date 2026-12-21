@@ -32,7 +32,7 @@ foreach ($p in @(Get-Process kenshi_x64 -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force $KbDir | Out-Null
-Remove-Item (Join-Path $KbDir 'go.txt'), (Join-Path $KbDir 'state.json') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $KbDir 'go.txt'), (Join-Path $KbDir 'state.json'), (Join-Path $KbDir 'vote.json') -ErrorAction SilentlyContinue
 
 # A dev self-test trigger left behind by an interrupted tools\dev.ps1 would
 # load its own save on top of the run. We hold the lock, so it is stale: move
@@ -154,11 +154,15 @@ $proc = Start-Process $exe -WorkingDirectory $KbKenshi -PassThru
 Start-Sleep -Milliseconds 300
 Set-Content $KbPid "$($proc.Id) $($proc.StartTime.ToFileTimeUtc())" -Encoding ASCII
 $pressed = $false
-for ($i = 0; $i -lt 80 -and -not $pressed; $i++) {
+# A press that lands before the dialog is ready is lost (seen 12/20), so keep
+# pressing until the launcher's button is gone.
+for ($i = 0; $i -lt 90; $i++) {
     Start-Sleep -Milliseconds 500
     if ($proc.HasExited) { Write-Host "Kenshi exited at the launcher" -ForegroundColor Red; exit 3 }
     # The launcher's Play is the dialog's IDOK button (its window text is "OK").
-    $pressed = [KbWin]::ClickButton($proc.Id, 'OK')
+    $hit = [KbWin]::ClickButton($proc.Id, 'OK')
+    if ($hit) { $pressed = $true; Start-Sleep -Milliseconds 1000 }
+    elseif ($pressed) { break }
 }
 if (-not $pressed) { Write-Host "launcher Play button not found (the game may have started straight away)" -ForegroundColor Yellow }
 Write-Host ("launched in {0:N0}s" -f ((Get-Date) - $t0).TotalSeconds)

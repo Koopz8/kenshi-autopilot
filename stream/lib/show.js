@@ -209,7 +209,10 @@ class Show {
       if (res) { this.announceSettle(this.book.settle(m, res)); continue; }
       if (m.state === 'open' && t >= m.closesAt) this.book.lock(m);
       if (m.key === 'flashfight' && t - m.openedAt > 15 * 60000) this.book.void(m, 'no result');
-      if (m.key === 'flashfight' && st.combat && !st.combat.active && t - m.openedAt > 3 * 60000) this.book.void(m, 'fight fizzled');
+      // The game settles a fight 20 s after it goes quiet, so only call it fizzled well after that.
+      if (st.combat && st.combat.active) m.lastActiveAt = t;
+      if (m.key === 'flashfight' && st.combat && !st.combat.active && t - m.openedAt > 3 * 60000 &&
+          t - (m.lastActiveAt || m.openedAt) > 60000) this.book.void(m, 'fight fizzled');
     }
   }
 

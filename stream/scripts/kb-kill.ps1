@@ -15,7 +15,7 @@ if ($p) {
 } else { Write-Host "no Kenshi of ours running" }
 Remove-Item $KbPid -ErrorAction SilentlyContinue
 
-Remove-Item (Join-Path $KbDir 'run.json'), (Join-Path $KbDir 'go.txt') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $KbDir 'run.json'), (Join-Path $KbDir 'go.txt'), (Join-Path $KbDir 'vote.json') -ErrorAction SilentlyContinue
 if (-not $KeepState) { Remove-Item (Join-Path $KbDir 'state.json') -ErrorAction SilentlyContinue }
 
 Restore-Backup (Join-Path $KbKenshi 'data\mods.cfg')
